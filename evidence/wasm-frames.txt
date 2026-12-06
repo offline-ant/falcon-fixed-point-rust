@@ -1,0 +1,29 @@
+000fe6 func[8] <falcon_fx512::keygen::keygen>:
+ 000fe7: 11 7f                      | local[4..20] type=i32
+ 000fe9: 23 80 80 80 80 00          | global.get 0 <__stack_pointer>
+ 000fef: 41 e0 c1 01                | i32.const 24800
+ 000ff3: 6b                         | i32.sub
+ 000ff4: 22 04                      | local.tee 4
+ 000ff6: 24 80 80 80 80 00          | global.set 0 <__stack_pointer>
+ 000ffc: 20 04                      | local.get 4
+ 000ffe: 41 00                      | i32.const 0
+--
+010df5 func[60] <falcon_fx512::core_sign::sign>:
+ 010df6: 17 7f                      | local[8..30] type=i32
+ 010df8: 23 80 80 80 80 00          | global.get 0 <__stack_pointer>
+ 010dfe: 41 e0 e1 01                | i32.const 28896
+ 010e02: 6b                         | i32.sub
+ 010e03: 22 08                      | local.tee 8
+ 010e05: 24 80 80 80 80 00          | global.set 0 <__stack_pointer>
+ 010e0b: 41 00                      | i32.const 0
+ 010e0d: 21 09                      | local.set 9
+--
+012af9 func[62] <falcon_fx512::core_sign::verify>:
+ 012afa: 0a 7f                      | local[6..15] type=i32
+ 012afc: 23 80 80 80 80 00          | global.get 0 <__stack_pointer>
+ 012b02: 41 90 19                   | i32.const 3216
+ 012b05: 6b                         | i32.sub
+ 012b06: 22 06                      | local.tee 6
+ 012b08: 24 80 80 80 80 00          | global.set 0 <__stack_pointer>
+ 012b0e: 41 00                      | i32.const 0
+ 012b10: 21 07                      | local.set 7

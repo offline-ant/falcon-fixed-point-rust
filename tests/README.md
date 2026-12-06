@@ -29,7 +29,7 @@ C sampler state. Cross-target tests compare both complete signatures and
 reject a 256-byte context. This demonstrates one actual retry; it is not
 coverage of all 27-attempt histories.
 
-Run from rust/. With the Rust **upstream-only milestone** checked out:
+Run from rust/. With the Rust **upstream-only milestone** (`upstream-exact`) checked out, using the scripts at that tag:
 
 ```sh
 scripts/oracle.sh
@@ -52,7 +52,7 @@ node, qemu-aarch64, aarch64-linux-musl-gcc.
 
 Observed with rustc 1.100.0 on the upstream Rust milestone: **all three
 platforms** passed for all 24 full key pairs and 144 signatures; fn-dsa 0.4.0
-confirmed all 144 and failed the wrong-message/context cases. Public transcript:
+accepted all 144 and rejected wrong messages/contexts. Public transcript:
 165096 bytes, SHA-256 `f039ab7e87ea3301f280a6168da796fb8aed96c7f402d8f35f2e7606fcbbbcc9`
 (matches the prior qualification); enriched C fixture SHA-256
 `0e2584a4126510556b56fb3add7386a83976f0ac56ea1e0ade142992051714e4`.
@@ -60,6 +60,29 @@ confirmed all 144 and failed the wrong-message/context cases. Public transcript:
 For C512-Q8-v1, C revision `189b11fcfe98db7bd3cddd96e672dc8b6a8d8ac0`
 produces `d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946`
 (full) and `ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce`
-(public). Masters 2,17,21 change. A C-only fixture is not a Rust pass;
-re-run the corrected matrix after porting that keygen. These are byte-level
+(public). Masters 2,17,21 change. Confirmed on all three Rust targets and by
+the historical verifier; `evidence/final-matrix.txt` records the run against
+C `4455f97` after the certificate-timing changes.
+`tests/vectors/{corrected,upstream}-master02.kat` are the third records of
+the corresponding C fixtures. The import test rejects that old secret key
+but verifies its previously generated public signature. These are byte-level
 regression gates, not worst-case range, leakage or sampler error bounds.
+
+Additional native research tests (each executable bounded to 55 seconds):
+
+```sh
+scripts/oracle.sh ../c target/corrected
+RUSTFLAGS='-C overflow-checks=yes' scripts/keys512.sh target/corrected
+scripts/history.sh ../c
+```
+
+The first additional corpus uses the public LE256 masters 0..511 and the
+qualification keygen domain (not the repeated-byte schedule). For each
+`kg[32]||sk[1345]||pk[897]`, all key bytes match; see `evidence/keys512.txt`.
+The history script uses public seeds `i||00^31` for i=0..23, ctx `ref`, msg
+`stats` and draw=seed, as in `../c/qual/trace.c`. It builds that C probe in
+`target/history` and adds two observation points in a **temporary copy** of
+the Rust source (never in the real library). It compares raw final-attempt
+traces, not just hashes: sk[1345], 512 LE16 challenges, 1024 centers then
+1024 inverse sigmas (each 12-byte signed Q32.64 little endian), 1024 signed
+LE32 sampled coefficients. The C trace requires a little-endian native host.
