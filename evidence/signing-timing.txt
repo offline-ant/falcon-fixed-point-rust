@@ -1,0 +1,67 @@
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-unknown-linux-gnu
+release: 1.100.0
+LLVM version: 23.1.5
+v24.22.1
+qemu-aarch64 version 11.1.3
+98087010b554d01c139bb5e9d0be25b838a3ff48
+d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946  full.kat
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
+public.bin: OK
+full.kat: OK
++ cargo test --frozen --release
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
++ cargo test --frozen --release --features audit
+test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
++ cargo test --frozen --release
+test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
++ scripts/matrix.sh target/corrected native
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/rust-public.bin
+historical fn-dsa 0.4.0: 144 signatures verified; wrong contexts/messages rejected
++ scripts/matrix.sh target/corrected arm64
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/arm64-public.bin
++ scripts/timing-review.sh target/corrected
+f013c1e97b422c99593634718657576c9bf75c6daaafd97368e4d8dd8db2a506  native
+7c65a31030eaf8ee55015f48dcdae6da366b87f375b898a8f098c62a7570e058  arm64
+a5f6d84e0becfe885077bcbc23bef3096833f3f0f02e09f5ebde43a81e8e2d30  kat.wasm
+WASM: three reciprocal reduction sites; no i32.rem_s in try_sign_with
+WASM: no wide shift helper call in div_spec; __multi3 calls: 29
+WASM: Keccak process references __stack_pointer: False
+WASM: memory.fill instructions in SignScratch::wipe: 23
++ scripts/history.sh /home/devops/Projects/falcon/c
+6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  c.bin
+6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  rust.bin
+24 public sk/challenge/center/inverse-sigma/sample histories match (1024 samples/signature)
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-timing)
+    Finished `release` profile [optimized] target(s) in 1.42s
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
+frame bytes | memory.fill | calls to wipe | panic call sites | function (mangled tail)
+      33232 |           3 |             1 |                0 | 9core_sign4sign
+      24800 |          11 |             0 |                0 | 6keygen6keygen
+       4240 |           4 |             0 |                0 | 9core_sign6verify
+       3232 |           7 |             0 |                8 | check_key
+        656 |           0 |             0 |                0 | 2rxNtB2_2Rx9sqrt_spec
+        464 |           0 |             0 |                0 | 2rxNtB2_2Rx8div_spec
+        320 |           0 |             0 |                9 | 5xpoly9merge_fft
+        288 |           0 |             0 |                8 | 7samplerNtB5_4Walk4leaf
+        256 |           0 |             0 |                8 | 5xpoly9split_fft
+        240 |           0 |             0 |                4 | 5xpoly13mul_iXadj_fft
+        224 |           2 |             0 |                5 | 9core_sign9challenge
+        224 |           2 |             0 |                2 | 5shake4hash
+        176 |           6 |             1 |                0 | 9core_sign13try_sign_with
+          0 |          23 |             0 |                0 | 9core_signNtB2_11SignScratch4wipe
+functions: 97  total panic call sites: 381
+imports: 0
+instrumented KAT: 24/24 records; maximum observed explicit SP decrement (including harness): 37888 bytes
+uniform per-proposal acceptance > 0.52 (first four magnitudes alone)
+probability of fewer than 512 good LE16 words in 717 < 2^-256
+27-attempt union bound on additional shortages < 2^-145 per call

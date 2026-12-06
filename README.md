@@ -155,12 +155,13 @@ Key distribution, deterministic-XOF assumptions and code refinement matter.
 The Q8 rule is sufficient but conservative, not the paper's exact key law.
 
 **Timing.** [TIMING.md](TIMING.md) documents the source hardening, reference
-licenses, byte-equivalence gates and scoped review of emitted code. The
+licenses, byte-equivalence gates and scoped review of emitted code. The [signing follow-up](SIGNING-TIMING.md) gives the byte-cursor proof,
+updated stack observation and separate finite-schedule design. The
 end-to-end signer remains variable-time. Addresses in the twiddle table and convolution loops depend on
 public indices. The certificate uses fixed-iteration integer long division
 instead of a hardware divide with a secret divisor. These facts do not
 make the implementation constant-time. Keygen rejection, NTRU failures,
-import validation, Gaussian rejection, lazy byte comparisons and signature
+import validation, Gaussian rejection, logically lazy stream advancement and signature
 encoding/retry are data-dependent. Fixed-width Rust arithmetic also does
 not promise operand-independent instruction timing; check compiler lowering
 of widened multiplies, shifts and helper calls on each target. Repeated

@@ -1,5 +1,9 @@
 # Timing assurance: selected operations, not the signer
 
+**Follow-up:** [SIGNING-TIMING.md](SIGNING-TIMING.md) covers the compatible full-word
+comparison, rejected-candidate preflight and the separate finite-schedule proposal.
+The binary observations below are for the earlier checkpoint.
+
 **Keep the deployment hold.** On the same public parameters, private seeds, keys,
 draws, stream positions and discarded candidates can still affect control flow
 and addresses. Only specified outputs/status may be released. The fixed-point
