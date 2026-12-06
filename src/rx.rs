@@ -95,7 +95,10 @@ impl Rx {
     // fractional reciprocal square root. In particular the final RIGHT
     // SHIFT of xf discards six bits before the last multiplication.
     pub(crate) fn sqrt_spec(self) -> Self {
-        let b = self.shr(12);
+        // C shifts the 96-bit encoding logically here (the operand is
+        // assumed positive). Preserve that operation literally.
+        let bits = self.scaled() as u128 & ((1u128 << 96) - 1);
+        let b = Self::from_scaled((bits >> 12) as i128);
         let mut xf = 11805916207174113034u64;
         for _ in 0..8 {
             let y = (Self::of(3) - b.ufmul(ufmul(xf, xf))).half();
