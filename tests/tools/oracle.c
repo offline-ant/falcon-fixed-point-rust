@@ -49,6 +49,17 @@ static int edges(const uint8_t sk[SK], const uint8_t pk[PK]) {
     return fflush(stdout) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--keys512")) {
+        /* Same public masters as c/qual/reference.py: i as LE256. */
+        for (unsigned i = 0; i < 512; ++i) {
+            uint8_t master[32] = {0}, kg[32], sk[SK], pk[PK];
+            master[0] = (uint8_t)i; master[1] = (uint8_t)(i >> 8);
+            xof(LACE "/key/Q/falcon", master, NULL, 0, kg, 32);
+            fndsa_keygen_seeded(9, kg, 32, sk, pk);
+            emit(kg, sizeof kg); emit(sk, SK); emit(pk, PK);
+        }
+        return fflush(stdout) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+    }
     int edge_mode = argc == 2 && !strcmp(argv[1], "--edges");
     if (argc != 1 && !edge_mode) return EXIT_FAILURE;
     for (unsigned i = 0; i < 24; ++i) {

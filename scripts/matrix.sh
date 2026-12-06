@@ -2,7 +2,7 @@
 # Invoke from repository root; the input directory is made by oracle.sh.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-out=$(realpath "${1:-target/oracle}")
+out=$(realpath "${1:-target/corrected}")
 export FALCON_KAT=$out/full.kat FALCON_EDGE_KAT=$out/edges.kat
 # Keep qualification artifacts separate from library development builds.
 export CARGO_TARGET_DIR=$out/rust

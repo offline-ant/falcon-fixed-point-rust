@@ -1,0 +1,4 @@
+040c5c403dee882b69f68dff43a8c17f3c0e2edb416c88b7cfe0df7d7e300b60  /home/devops/Projects/falcon/rust/target/corrected/keys512.kat
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/rust)
+    Finished `release` profile [optimized] target(s) in 4.62s
+512 complete corrected secret/public keypairs match

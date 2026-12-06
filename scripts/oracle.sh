@@ -5,8 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 D=/home/devops/Projects/esp-pq/build/falcon-qualification
 PIN=$D/c-fn-dsa-fx32.64-10e9c031bce4705965305bb7e5923f8cd8e286e5
-src=$(realpath "${1:-$PIN}")
-out=${2:-target/oracle}
+src=$(realpath "${1:-../c}")
+out=${2:-target/corrected}
 mkdir -p "$out"
 sources=("$src"/{codec,codec_mrm,mq,sha3,sysrng,util,util_mrm}.c
          "$src"/kgen*.c "$src"/sign*.c "$src"/vrfy*.c)
@@ -51,6 +51,14 @@ PY
 if [[ "$src" == "$PIN" ]]; then
    (cd "$out" && sha256sum -c - <<'SUM'
 f039ab7e87ea3301f280a6168da796fb8aed96c7f402d8f35f2e7606fcbbbcc9  public.bin
+SUM
+   )
+fi
+
+if [[ "$src" == "$(realpath ../c)" ]]; then
+   (cd "$out" && sha256sum -c - <<'SUM'
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
+d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946  full.kat
 SUM
    )
 fi
