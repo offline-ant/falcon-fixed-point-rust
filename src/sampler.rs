@@ -247,8 +247,7 @@ impl Walk<'_> {
             return Err(Fault::Key);
         }
         let isigma = a.sqrt_spec() * INV_SIGMA;
-        if self.guard
-            && (isigma.floor() != 0 || !(ISIGMA_LO..=ISIGMA_HI).contains(&isigma.frac()))
+        if self.guard && (isigma.floor() != 0 || !(ISIGMA_LO..=ISIGMA_HI).contains(&isigma.frac()))
         {
             return Err(Fault::Key);
         }
@@ -542,7 +541,10 @@ mod tests {
         for x in &mut tmp[..256] {
             *x = Rx::of(40000);
         }
-        assert_eq!(sample(false, &mut rng, &mut dz, &mut tmp), Err(Fault::Center));
+        assert_eq!(
+            sample(false, &mut rng, &mut dz, &mut tmp),
+            Err(Fault::Center)
+        );
         // The same tree with a zero target samples normally.
         let mut tmp = [Rx::ZERO; 1024];
         for x in &mut tmp[512..768] {

@@ -101,7 +101,10 @@ impl Rx {
         let a = self.shr(r).shl(l);
         let bf = b.shl(l).frac();
         #[cfg(feature = "audit")]
-        assert!(b.floor() == 0 && bf >> 63 == 1, "div_spec divisor not positive");
+        assert!(
+            b.floor() == 0 && bf >> 63 == 1,
+            "div_spec divisor not positive"
+        );
 
         const C32_17: Rx = Rx::words(3789677026, 3789677025, 1);
         const C48_17: Rx = Rx::words(3537031891, 3537031890, 2);

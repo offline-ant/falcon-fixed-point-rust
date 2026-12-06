@@ -202,7 +202,11 @@ impl SignScratch {
         {
             return false;
         }
-        let norm: i32 = b.f.iter().chain(&self.g).map(|&v| i32::from(v).pow(2)).sum();
+        let norm: i32 =
+            b.f.iter()
+                .chain(&self.g)
+                .map(|&v| i32::from(v).pow(2))
+                .sum();
         if norm > 16822 {
             return false;
         }
@@ -573,7 +577,10 @@ mod tests {
         let sk: &[u8; 1345] = key[..1345].try_into().unwrap();
         let mut ws = SignScratch::new();
         let (mut a, mut b, mut c) = ([0; 666], [1; 666], [2; 666]);
-        assert_eq!(try_sign_with(&mut ws, sk, b"ctx", b"one", b"draw", &mut a), Ok(()));
+        assert_eq!(
+            try_sign_with(&mut ws, sk, b"ctx", b"one", b"draw", &mut a),
+            Ok(())
+        );
         // No state survives a call: every byte the call wrote is zero again.
         let clean = |ws: &SignScratch| {
             ws.basis.f.iter().all(|&v| v == 0)
@@ -583,13 +590,24 @@ mod tests {
                 && ws.basis.h_ntt.iter().all(|&v| v == 0)
                 && ws.basis.gram.iter().all(|&v| v == 0)
                 && ws.basis.cross.iter().all(|&v| v == 0)
-                && ws.g.iter().chain(&ws.big_g).chain(&ws.af).chain(&ws.ag).all(|&v| v == 0)
+                && ws
+                    .g
+                    .iter()
+                    .chain(&ws.big_g)
+                    .chain(&ws.af)
+                    .chain(&ws.ag)
+                    .all(|&v| v == 0)
                 && ws.w.iter().chain(&ws.c).all(|&v| v == 0)
                 && (ws.cf.iter().chain(&ws.c_big_f).chain(&ws.z0).chain(&ws.z1))
                     .chain(&ws.s1)
                     .all(|&v| v == 0)
                 && ws.pk.iter().chain(&ws.hpk).chain(&ws.mu).all(|&v| v == 0)
-                && ws.hfg.iter().chain(&ws.seed).chain(&ws.candidate).all(|&v| v == 0)
+                && ws
+                    .hfg
+                    .iter()
+                    .chain(&ws.seed)
+                    .chain(&ws.candidate)
+                    .all(|&v| v == 0)
                 && ws.gram_fft.iter().chain(&ws.tmp).all(|&v| v == Rx::ZERO)
         };
         assert!(clean(&ws));
@@ -599,7 +617,10 @@ mod tests {
             Err(SignError::Context)
         );
         assert!(clean(&ws) && b == [1; 666]);
-        assert_eq!(try_sign_with(&mut ws, sk, b"ctx", b"one", b"draw", &mut b), Ok(()));
+        assert_eq!(
+            try_sign_with(&mut ws, sk, b"ctx", b"one", b"draw", &mut b),
+            Ok(())
+        );
         assert!(try_sign(sk, b"ctx", b"one", b"draw", &mut c).is_ok());
         assert!(a == b && b == c && clean(&ws));
         let pk: &[u8; 897] = key[1345..].try_into().unwrap();

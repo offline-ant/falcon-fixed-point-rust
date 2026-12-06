@@ -13,8 +13,7 @@ use crate::{shake::Shake256, wipe::scrub, wire::encode_key};
 const N: usize = 512;
 const LOGN: u32 = 9;
 const CDT: [u16; 17] = [
-    29543, 23286, 17574, 12669, 8706, 5692, 3535, 2083, 1164,
-    615, 308, 146, 65, 28, 11, 4, 1,
+    29543, 23286, 17574, 12669, 8706, 5692, 3535, 2083, 1164, 615, 308, 146, 65, 28, 11, 4, 1,
 ];
 
 // Draw an odd-parity polynomial from the same SHAKE stream as C kgen_gauss.c.
@@ -111,12 +110,7 @@ pub fn keygen(seed: &[u8], sk: &mut [u8; 1345], pk: &mut [u8; 897]) {
 
 /// [`keygen`] with caller-provided working memory, scrubbed before return.
 /// `sk` and `pk` are written only once, with the accepted key.
-pub fn keygen_with(
-    ws: &mut KeygenScratch,
-    seed: &[u8],
-    sk: &mut [u8; 1345],
-    pk: &mut [u8; 897],
-) {
+pub fn keygen_with(ws: &mut KeygenScratch, seed: &[u8], sk: &mut [u8; 1345], pk: &mut [u8; 897]) {
     ws.rng.restart();
     ws.rng.inject(seed);
     ws.rng.flip();
@@ -134,7 +128,13 @@ pub fn keygen_with(
             continue;
         }
         if !ntru::solve_NTRU(
-            LOGN, &ws.f, &ws.g, &mut ws.F, &mut ws.G, &mut ws.t32, &mut ws.tx,
+            LOGN,
+            &ws.f,
+            &ws.g,
+            &mut ws.F,
+            &mut ws.G,
+            &mut ws.t32,
+            &mut ws.tx,
         ) {
             continue;
         }

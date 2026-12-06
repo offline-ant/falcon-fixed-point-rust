@@ -16,7 +16,10 @@ fn many_signatures_stay_in_range() {
         for i in 0..n {
             let msg = i.to_le_bytes();
             let mut sig = [0; 666];
-            assert_eq!(try_sign(sk, b"audit", &msg, b"public draw", &mut sig), Ok(()));
+            assert_eq!(
+                try_sign(sk, b"audit", &msg, b"public draw", &mut sig),
+                Ok(())
+            );
             assert!(verify(pk, b"audit", &msg, &sig));
         }
     }
