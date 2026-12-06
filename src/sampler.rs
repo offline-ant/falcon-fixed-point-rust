@@ -166,35 +166,57 @@ fn compare_word(x: u64, threshold: u64) -> (bool, usize) {
 
 const BLOCK: usize = 136; // one SHAKE256 rate
 const WINDOW: usize = 18;
-const OVERLAP: usize = WINDOW - 1;
+// Two separately reduced cursor components (each < BLOCK at a read).
+const BUFFER: usize = 2 * BLOCK + WINDOW - 2;
 
 /// The *logical* cursor across both walks. The underlying XOF is read ahead;
 /// never resume it directly after a walk. Each retry starts a new XOF.
 /// Neither addresses within this window nor refill timing are public.
 pub(crate) struct Stream<'a> {
     xof: &'a mut Shake256,
-    buf: [u8; OVERLAP + BLOCK],
+    buf: [u8; BUFFER],
+    // Minimum commitment: 10 proposal bytes and one comparison byte.
     pos: usize,
+    // Additional committed comparison bytes, NOT discarded or padded.
+    extra: usize,
 }
 
 impl<'a> Stream<'a> {
     pub(crate) fn new(xof: &'a mut Shake256) -> Self {
-        Self {
+        let mut s = Self {
             xof,
-            buf: [0; OVERLAP + BLOCK],
-            pos: OVERLAP + BLOCK,
-        }
+            buf: [0; BUFFER],
+            pos: 0,
+            extra: 0,
+        };
+        s.xof.extract(&mut s.buf);
+        s
+    }
+
+    fn refill(&mut self) {
+        self.buf.copy_within(BLOCK.., 0);
+        self.xof.extract(&mut self.buf[BUFFER - BLOCK..]);
     }
 
     fn window(&mut self) -> &[u8; WINDOW] {
+        // Schedule normal refills by proposal count, not the location of
+        // the first mismatch. A whole block of extra commitments needs a
+        // catch-up refill, never a shortage/retry. Both can be due at once.
         if self.pos >= BLOCK {
-            // Fewer than WINDOW bytes remain. Preserve the entire last
-            // OVERLAP bytes, not just the (private) number still needed.
-            self.buf.copy_within(BLOCK.., 0);
-            self.xof.extract(&mut self.buf[OVERLAP..]);
+            self.refill();
             self.pos -= BLOCK;
         }
-        self.buf[self.pos..self.pos + WINDOW].try_into().unwrap()
+        if self.extra >= BLOCK {
+            self.refill();
+            self.extra -= BLOCK;
+        }
+        let start = self.pos + self.extra;
+        self.buf[start..start + WINDOW].try_into().unwrap()
+    }
+
+    fn commit(&mut self, used: usize) {
+        self.pos += 11;
+        self.extra += used - 1;
     }
 }
 
@@ -202,7 +224,8 @@ impl Drop for Stream<'_> {
     fn drop(&mut self) {
         crate::wipe::scrub(&mut self.buf);
         self.pos = 0;
-        core::hint::black_box(&self.pos);
+        self.extra = 0;
+        core::hint::black_box((&self.pos, &self.extra));
     }
 }
 
@@ -251,7 +274,7 @@ fn next(rng: &mut Stream, mu: Rx, isigma: Rx) -> i32 {
         let x = u64::from_be_bytes(bytes[10..].try_into().unwrap());
         let (z, threshold) = proposal((lo & 1) as i32, gaussian0(lo, hi), r, sc);
         let (accept, used) = compare_word(x, threshold);
-        rng.pos += 10 + used;
+        rng.commit(used);
         if accept {
             return s.wrapping_add(z);
         }
@@ -486,7 +509,7 @@ mod tests {
                         .unwrap_or(false);
                     let (ok, used) = compare_word(x, u64::from_be_bytes(t));
                     assert_eq!((ok, used), (expected, n));
-                    rng.pos += 10 + used;
+                    rng.commit(used);
                     assert_eq!(
                         &rng.window()[..],
                         &data[start + 10 + n..start + 10 + n + WINDOW]
@@ -494,6 +517,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn scheduled_and_catch_up_refills() {
+        // Maximal commitments force repeated catch-ups; interleave small
+        // ones. Compare every window, including when both counters wrap.
+        let mut xof = Shake256::new();
+        xof.flip();
+        let mut expected = [0; 18 * 512];
+        xof.extract(&mut expected);
+        let mut xof = Shake256::new();
+        xof.flip();
+        let mut stream = Stream::new(&mut xof);
+        let mut offset = 0;
+        let mut both = false;
+        for j in 0..512 {
+            both |= stream.pos >= BLOCK && stream.extra >= BLOCK;
+            assert_eq!(stream.window(), &expected[offset..offset + WINDOW]);
+            let blocks = (11 * j) / BLOCK + (offset - 11 * j) / BLOCK;
+            let base = blocks * BLOCK;
+            assert_eq!(stream.buf, expected[base..base + BUFFER]);
+            let used = if j % 3 == 0 { 1 } else { 8 };
+            stream.commit(used);
+            offset += 10 + used;
+        }
+        assert!(both);
     }
 
     #[test]
