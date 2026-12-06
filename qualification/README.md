@@ -9,6 +9,10 @@ cursor. The reader clears its own window, each backend its state, and the
 scratch guard its entire allocation. The reference permutation works in place.
 This tested the library, not Lace's hash adapter, Q composite or service.
 
+[Division follow-up](division.md): new 32-bit column arithmetic and linked
+S3 software review. The board measurements below still describe the merged
+checkpoint, not that follow-up image.
+
 ## Byte gates
 
 - Corrected C `98087010` and Rust: 24 complete keypairs × 3 messages × 2

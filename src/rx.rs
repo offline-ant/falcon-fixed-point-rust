@@ -23,7 +23,46 @@ use core::ops::{Add, Mul, Neg, Sub};
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) struct Rx([u32; 3]);
 
+// A column of at most five 32-bit terms and a small incoming carry.
+// Accumulate the two half-columns separately: neither sum needs a carry
+// instruction, even on a 32-bit machine with no carry flag.
+#[inline(always)]
+fn column<const N: usize>(terms: [u32; N], carry: u32) -> (u32, u32) {
+    let mut lo = carry;
+    let mut hi = 0;
+    for t in terms {
+        lo += t & 0xffff;
+        hi += t >> 16;
+    }
+    hi += lo >> 16;
+    ((lo & 0xffff) | (hi << 16), hi >> 16)
+}
+
+// Fold into 16 bits before subtracting one. Only zero sets bit 31.
+#[inline]
+fn zero_mask(x: u32) -> u32 {
+    let folded = (x >> 16) | (x & 0xffff);
+    ((folded.wrapping_sub(1) as i32) >> 31) as u32
+}
+
+// A nonzero bit-scan input needs no zero-case fixup from the backend.
+#[inline]
+fn clz(x: u32) -> u32 {
+    (x | 1).leading_zeros() + (zero_mask(x) & 1)
+}
+
+// Split any normalization count 0..=64 into three counts <= 24. This
+// avoids a variable wide shift or conditional move of a whole word.
+#[inline]
+fn subcounts(e: u32) -> [u32; 3] {
+    let t = e >> 2;
+    let u = (e - t) >> 1;
+    [t, u, e - t - u]
+}
+
 impl Rx {
+    // Audit uses the widened range check AND compares both implementations.
+    const USE_COLUMNS: bool = cfg!(target_pointer_width = "32") && !cfg!(feature = "audit");
     pub(crate) const ZERO: Self = Self::of(0);
 
     pub(crate) const fn words(lo: u32, mid: u32, hi: u32) -> Self {
@@ -73,21 +112,27 @@ impl Rx {
     // the low 96-bit result. No native word size is assumed.
     #[inline]
     pub(crate) fn shr(self, e: u32) -> Self {
-        Self::from_scaled(self.scaled() >> e)
+        // The cross-word contribution is zero for a zero count, without a shift by 32.
+        subcounts(e).into_iter().fold(self, |v, s| {
+            let cross = |x: u32| (x << (31 - s)) << 1;
+            Self::words(
+                (v.0[0] >> s) | cross(v.0[1]),
+                (v.0[1] >> s) | cross(v.0[2]),
+                (v.floor() >> s) as u32,
+            )
+        })
     }
 
     #[inline]
     pub(crate) fn shl(self, e: u32) -> Self {
-        // e <= 64. Split e = a+b so that even the boundary cases need
-        // neither a shift by 64 nor a 128-bit variable-shift helper.
-        let a = e >> 1;
-        let b = e - a;
-        let frac = self.frac();
-        let lo = (frac << a) << b;
-        // The carry into the integral word is frac >> (64-e), zero at e=0.
-        let carry = (frac >> (32 - a)) >> (32 - b);
-        let hi = ((u64::from(self.0[2]) << a) << b) | carry;
-        let out = Self::words(lo as u32, (lo >> 32) as u32, hi as u32);
+        let out = subcounts(e).into_iter().fold(self, |v, s| {
+            let cross = |x: u32| (x >> (31 - s)) >> 1;
+            Self::words(
+                v.0[0] << s,
+                (v.0[1] << s) | cross(v.0[0]),
+                (v.0[2] << s) | cross(v.0[1]),
+            )
+        });
         #[cfg(feature = "audit")]
         {
             let shifted = self.scaled() << e;
@@ -99,9 +144,7 @@ impl Rx {
 
     #[inline]
     pub(crate) fn ufmul(self, b: u64) -> Self {
-        // Each term is at most 96 bits; rounding of the fractional
-        // product is the same even for a negative input (floor + frac).
-        Self::fit((self.floor() as i128) * (b as i128) + ufmul(self.frac(), b) as i128)
+        self * Self::words(b as u32, (b >> 32) as u32, 0)
     }
 
     // Precondition: b > 0 and the result does not overflow. C uses up to
@@ -111,9 +154,11 @@ impl Rx {
     // low 96 bits as C's optional whole-word shift followed by its
     // sub-word shift. No discarded bit is ever restored.
     pub(crate) fn div_spec(self, b: Self) -> Self {
-        let r = 32 - b.0[2].leading_zeros();
+        let r = 32 - clz(b.0[2]);
         let b = b.shr(r);
-        let l = b.frac().leading_zeros();
+        let mid = b.0[1];
+        let low_mask = zero_mask(mid);
+        let l = (low_mask & 32) + clz(mid | (b.0[0] & low_mask));
         let a = self.shr(r).shl(l);
         let bf = b.shl(l).frac();
         #[cfg(feature = "audit")]
@@ -151,31 +196,83 @@ impl Rx {
     }
 }
 
+impl Rx {
+    // Adding the complement with carry-in 1 implements subtraction.
+    #[inline]
+    fn add_words(self, rhs: Self, complement: u32) -> Self {
+        let b = rhs.0.map(|x| x ^ complement);
+        let (lo, c) = column([self.0[0], b[0]], complement & 1);
+        let (mid, c) = column([self.0[1], b[1]], c);
+        Self::words(lo, mid, self.0[2].wrapping_add(b[2]).wrapping_add(c))
+    }
+
+    // Columns of the product in radix 2^32. Only the top digit of
+    // each operand is signed. Keep columns 2..4 after rounding column 1.
+    #[inline(always)]
+    fn mul_words(self, b: Self) -> Self {
+        let [x, y, z] = self.0;
+        let [u, v, w] = b.0;
+        let uu = |x: u32, y: u32| u64::from(x) * u64::from(y);
+        let su = |x: u32, y: u32| (i64::from(x as i32) * i64::from(y)) as u64;
+        let high = |p: u64| (p >> 32) as u32;
+        let (xv, yu, yv) = (uu(x, v), uu(y, u), uu(y, v));
+        let (wx, zu, wy, zv) = (su(w, x), su(z, u), su(w, y), su(z, v));
+        let (_, c) = column([high(uu(x, u)), xv as u32, yu as u32, 1 << 31], 0);
+        let (lo, c) = column([high(xv), high(yu), yv as u32, wx as u32, zu as u32], c);
+        let (mid, c) = column([high(yv), high(wx), high(zu), wy as u32, zv as u32], c);
+        // wx and zu start in column 2; sign-extend them into column 4.
+        let hi = z
+            .wrapping_mul(w)
+            .wrapping_add(c)
+            .wrapping_add(high(wy))
+            .wrapping_add(high(zv))
+            .wrapping_sub((wx >> 63) as u32)
+            .wrapping_sub((zu >> 63) as u32);
+        Self::words(lo, mid, hi)
+    }
+}
 impl Add for Rx {
     type Output = Self;
     #[inline]
     fn add(self, b: Self) -> Self {
-        Self::fit(self.scaled() + b.scaled())
+        if Self::USE_COLUMNS {
+            self.add_words(b, 0)
+        } else {
+            let out = Self::fit(self.scaled() + b.scaled());
+            #[cfg(feature = "audit")]
+            assert_eq!(out.0, self.add_words(b, 0).0);
+            out
+        }
     }
 }
 impl Sub for Rx {
     type Output = Self;
     #[inline]
     fn sub(self, b: Self) -> Self {
-        Self::fit(self.scaled() - b.scaled())
+        if Self::USE_COLUMNS {
+            self.add_words(b, u32::MAX)
+        } else {
+            let out = Self::fit(self.scaled() - b.scaled());
+            #[cfg(feature = "audit")]
+            assert_eq!(out.0, self.add_words(b, u32::MAX).0);
+            out
+        }
     }
 }
 impl Neg for Rx {
     type Output = Self;
     #[inline]
     fn neg(self) -> Self {
-        Self::fit(-self.scaled())
+        Self::ZERO - self
     }
 }
 impl Mul for Rx {
     type Output = Self;
     #[inline]
     fn mul(self, b: Self) -> Self {
+        if Self::USE_COLUMNS {
+            return self.mul_words(b);
+        }
         // a = ah + al/2^64. Only al*bl loses bits on rescaling.
         // Reduce the integral term mod 2^32 before combining it with
         // the cross terms; the sum then fits comfortably in i128.
@@ -186,20 +283,27 @@ impl Mul for Rx {
         // |ah*bh| <= 2^62: the unreduced sum still fits an i128.
         #[cfg(feature = "audit")]
         let integral = (i128::from(ah) * i128::from(bh)) << 64;
-        Self::fit(
+        let out = Self::fit(
             integral
                 + (ah as i128) * (bl as i128)
                 + (bh as i128) * (al as i128)
-                + ufmul(al, bl) as i128,
-        )
+                + wide_ufmul(al, bl) as i128,
+        );
+        #[cfg(feature = "audit")]
+        assert_eq!(out.0, self.mul_words(b).0);
+        out
     }
 }
 
-// The C comments say "rounding toward -infinity", but the code adds
-// 2^63 before dropping 64 bits: nearest, with ties toward +infinity.
+#[inline]
+fn ufmul(a: u64, b: u64) -> u64 {
+    Rx::words(a as u32, (a >> 32) as u32, 0).ufmul(b).frac()
+}
+
+// Add half before dropping 64 bits: nearest, ties toward +infinity.
 // The greatest possible product is (2^64 - 1)^2, so the addition fits.
 #[inline]
-pub(crate) fn ufmul(a: u64, b: u64) -> u64 {
+fn wide_ufmul(a: u64, b: u64) -> u64 {
     (((a as u128) * (b as u128) + (1u128 << 63)) >> 64) as u64
 }
 
@@ -226,13 +330,44 @@ mod tests {
 
     #[test]
     #[cfg(not(feature = "audit"))]
-    fn left_shift_all_bits_and_counts() {
+    fn shift_all_bits_and_counts() {
         for bit in 0..96 {
             for x in [1i128 << bit, !(1i128 << bit)] {
                 let v = Rx::from_scaled(x);
                 for e in 0..=64 {
+                    assert_eq!(v.shr(e), Rx::from_scaled(v.scaled() >> e));
                     assert_eq!(v.shl(e), Rx::from_scaled(v.scaled() << e));
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn columns_match_widened_arithmetic() {
+        // Include both signs, extreme carries, half-word boundaries and
+        // low zeros next to negative high words (sign extension of zero).
+        let digits = [0, 1, 0xffff, 0x10000, 0x7fff_ffff, 0x8000_0000, u32::MAX];
+        let words = || {
+            digits.into_iter().flat_map(|x| {
+                digits
+                    .into_iter()
+                    .flat_map(move |y| digits.into_iter().map(move |z| Rx::words(x, y, z)))
+            })
+        };
+        for a in words() {
+            for b in words() {
+                let (ah, bh) = (a.floor() as i128, b.floor() as i128);
+                let (al, bl) = (a.frac(), b.frac());
+                let product = ((ah * bh) << 64)
+                    + ah * bl as i128
+                    + bh * al as i128
+                    + i128::from(wide_ufmul(al, bl));
+                assert_eq!(a.mul_words(b), Rx::from_scaled(product));
+                assert_eq!(a.add_words(b, 0), Rx::from_scaled(a.scaled() + b.scaled()));
+                assert_eq!(
+                    a.add_words(b, u32::MAX),
+                    Rx::from_scaled(a.scaled() - b.scaled())
+                );
             }
         }
     }

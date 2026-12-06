@@ -20,4 +20,14 @@ theorem wrap_integral (full integral cross k : Int)
     (integral*U+cross) % (2^96) = (full*U+cross) % (2^96) := by
   have e : integral*U+cross = (full*U+cross)+k*(2^96) := by grind
   rw [e, Int.add_mul_emod_self_right]
+/- `column`: lo includes the incoming carry and all low half-words;
+   hi is the sum of high half-words. The first two output pieces fit one
+   word; the last coefficient is the outgoing carry. No word overflow is
+   being modeled here: the five-term bound is checked separately by size. -/
+theorem column (lo hi : Nat) :
+    let h := hi + lo / 65536
+    lo + 65536*hi = lo%65536 + 65536*(h%65536) + 4294967296*(h/65536) := by
+  dsimp
+  omega
+
 end Falcon512

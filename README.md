@@ -184,8 +184,9 @@ not promise operand-independent instruction timing; check compiler lowering
 of widened multiplies, shifts and helper calls on each target. Repeated
 measurements of deterministic operations on the same secret are especially
 relevant. The [PC and physical ESP32-S3 fixture gate](qualification/README.md)
-checks bytes and resources, not leakage. In that Xtensa link even fixed-loop
-limb arithmetic has operand-dependent branches. No timing-security, EM/power
+checks bytes and resources, not leakage. The [division follow-up](qualification/division.md)
+removes operand-dependent jumps found in that Xtensa link's Newton arithmetic,
+as checked on a newly linked (not flashed) image. No timing-security, EM/power
 or fault qualification.
 
 **Memory and failure.** Both scratch types contain integer arrays. Before

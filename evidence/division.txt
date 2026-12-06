@@ -1,0 +1,85 @@
+Division hardening, timing-assurance off 0f0667d, 2026-12-06. Public data only.
+Source reviewed (sha256 src/rx.rs): fdf91a28172da4a444debad8563d9221995a20046cfa239ead378319fa2b1453
+Interpretation and C recommendation: qualification/division.md
+
+Final linked S3 fixture (qualification/build-s3.sh, then release relink in
+that same standalone build dir). esp rustc 860c29730 / LLVM 23.1.2, opt=3,
+IDF 5.5.2 30aaf645, GCC esp-14.2.0_20251107. No serial access or flash.
+  da7c30dd24f27387b2723b6851ed2feb6557dacfb9e7fdb68357805525fcfca8  falcon-fixture (ELF)
+  61f652240b1323d0d6d87043efc0143fa6bd48e28f4893eeaba6813f30acfb02  app.bin (788544 bytes)
+Previous fixture (qualification/README.md): 420059f4 add.n a7,a15,a11;
+420059f8 bltu a7,a15,... branches on carry, not on a Newton loop counter.
+New ELF: all control transfers between entry and return in the two routines:
+  420105ec div_spec  entry a1,160
+  42010910 movi.n a8,5        42010912 s32i a8,a1,100
+  42010bb2 l32i a8,a1,100     42010bb5 addi.n a8,a8,-1
+  42010bb9 bnez a8,42010912   42010e28 retw.n
+  42010e2c sqrt_spec entry a1,80
+  42010e5a movi.n a9,8        42010e64 s32i.n a9,a1,36
+  4201107a l32i.n a9,a1,36    4201107c addi.n a9,a9,-1
+  42011080 bnez a9,42010e64   4201115a retw.n
+No call or computed jump. Word and literal loads, fixed-offset spills,
+mull/mulsh/muluh, bitwise operations and SAR shifts remain. These frame
+sizes are not stack bounds. The single earlier hardware run was not repeated.
+
+Rebuild for inspection (from root after oracle.sh, use an EMPTY directory):
+  D=$PWD/target/s3-review
+  qualification/build-s3.sh "$D"
+  source /home/devops/Projects/sn-hardware/prework/emulator/env.sh
+  elf=$D/target/xtensa-esp32s3-espidf/release/falcon-fixture
+  xtensa-esp32s3-elf-objdump -dC "$elf" > "$D/linked.S"
+  awk '/^[0-9a-f]+ <.*>:$/{f=($0~/Rx.*(div|sqrt)_spec/)}f' "$D/linked.S" > "$D/bodies.S"
+  # Inspect both complete functions, not just their callers or symbol names.
+  # SHA256 of bodies.S from this link:
+  ad57cbeed3d8fe182033925daa2105268c6f217dd1b027d45fbb81d99cf78536
+  # Addresses and build IDs may change on relink.
+
+C object check (same pinned S3 compiler, no edits, no LTO):
+  # C=/home/devops/Projects/falcon/c or the esp-pq pristine 10e9c031 source
+  for o in 2 s; do
+    xtensa-esp32s3-elf-gcc -O$o -mlongcalls -fno-strict-aliasing -c "$C/sign_rx.c" -o "target/c-$o.o"
+    xtensa-esp32s3-elf-objdump -dr "target/c-$o.o" > "target/c-$o.S"
+  done
+  1b6daf5f1d23e4579be905f187539b1a10f02f6f740ba01091d9786ac6b21b30  c-2.o
+  ba9ae33210ca0efaf1fb4423f96616fdb27c737cb6e93534e0388c2322fcb103  c-s.o
+cmp between pristine and corrected: identical at each flag. -O2: bnez at
+0x373 and 0x5bc on Newton counters, plus unconditional jumps into loops.
+-Os: rx_mul in div's call path, 0x46 add.n a15,a15,a8; 0x48 bgeu a15,a8,0x4d;
+0x4b addi.n a10,a10,1. Similar carry branches in rx_mul_ufrac. Not C firmware.
+
+Byte, arithmetic and model gates (qualification/README.md reproduction commands):
+  scripts/oracle.sh /home/devops/Projects/falcon/c target/corrected
+  scripts/matrix.sh target/corrected; scripts/timing-review.sh target/corrected
+  scripts/wasm-watermark.sh target/corrected/kat.wasm; qualification/run-pc.sh
+  scripts/history.sh /home/devops/Projects/falcon/c
+  RUSTFLAGS='-C overflow-checks=yes' scripts/keys512.sh target/corrected
+  proofs/run.sh
+Rust host 0ef1bc386 / LLVM 23.1.5. C oracle Clang -O2 -fno-strict-aliasing,
+corrected 98087010. Native, WASM/Node (0 imports), qemu-aarch64: all 24 full
+keypairs, 144 signatures and context/retry edges match. Historical verifier:
+144 accepted; wrong contexts/messages rejected. PC fixture I|exit|ok; injected
+alloc-only SHAKE matrix matched. Transcript, enlarged corpus and history hashes:
+  ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
+  040c5c403dee882b69f68dff43a8c17f3c0e2edb416c88b7cfe0df7d7e300b60  512 complete keypairs
+  6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  C = audit Rust history (24576 leaves)
+Python interval, arithmetic, law and replay checks, Product/Reduction.lean
+and per-key certificates (24 history, 24 matrix and 512 enlarged) passed.
+
+Matrix final links:
+  3280ec7012793367d45e7a74891f2766f377773910b2eda5c0653a66fe674259  native
+  edb49210dc4eae493b776e7188012a4c264719600d39851d09d6ea8888c6d856  arm64
+  f2009b4c0acb19577ac9f860cc589f944111b72c7c42ef919ef773a8fd8fb5a6  kat.wasm
+No conditional jumps/calls in native div_spec/sqrt_spec (0x51950/0x52010)
+or arm64 (0x405680/0x405bcc). WASM: one br_if per body, counter backedges
+at 0xf3fe/0xf9cd, no helper calls. Reciprocal-reduction regressions passed.
+Observed explicit WASM stack decrement including matrix: 36976 B. WASM code
+is not engine code. None of these observations bound operand latency.
+
+cargo test --frozen --release, FALCON_KAT=$PWD/target/corrected/full.kat:
+  default 34, alloc 36, audit 30, no defaults 28, alloc only 29,
+  default with -C overflow-checks=yes 34 passed. Includes pinned C primitive
+  vectors, tie/overflow and audit-shift edges, basis bits/complements for
+  every shift 0..64 and all 7^6 pairs of three boundary digits per operand.
+Optional clippy --lib --release --all-features -- -D warnings is not clean:
+161 existing diagnostics on both base and patch, none in rx.rs.
+No timings used as leakage evidence. No hardware run on the new firmware.
