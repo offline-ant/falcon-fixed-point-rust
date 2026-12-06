@@ -1,0 +1,24 @@
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-unknown-linux-gnu
+release: 1.100.0
+LLVM version: 23.1.5
+4455f97a1439583c70ccca685b9846c32e8458a1
+412d55f9fbcb254dcd711d5e13b7cf563390019dd5cc3761f0272f4f1b2a3896  ../c/CONTRACT.md
+d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946  full.kat
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
+public.bin: OK
+full.kat: OK
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/rust)
+    Finished `release` profile [optimized] target(s) in 1.81s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/rust/target/corrected/rust-public.bin
+    Finished `release` profile [optimized] target(s) in 0.04s
+historical fn-dsa 0.4.0: 144 signatures verified; wrong contexts/messages rejected
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/rust)
+    Finished `release` profile [optimized] target(s) in 1.55s
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/rust)
+    Finished `release` profile [optimized] target(s) in 1.92s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/rust/target/corrected/arm64-public.bin

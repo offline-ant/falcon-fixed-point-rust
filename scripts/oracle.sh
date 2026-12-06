@@ -56,6 +56,13 @@ SUM
 fi
 
 if [[ "$src" == "$(realpath ../c)" ]]; then
+   # Check the Rust constants really are the certified quarter wave. No
+   # float or trigonometric library is involved in deriving the intervals.
+   python3 "$src/qual/roots.py" | python3 -c '
+import sys,re,pathlib
+s = pathlib.Path("src/certificate.rs").read_text().split("const COS: [i32; 257] = [")[1].split("];")[0]
+v = lambda t: list(map(int,re.findall(r"-?\d+",t)))
+assert v(s) == v(sys.stdin.read()) and len(v(s)) == 257'
    (cd "$out" && sha256sum -c - <<'SUM'
 ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
 d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946  full.kat

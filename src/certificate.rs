@@ -65,7 +65,7 @@ fn component(x: i64) -> (u64, u64) {
 
 // ceil((Q*S)^2/d). This runs at key import (not just one-off keygen),
 // so avoid issuing an integer divide with a secret divisor. Fixed long
-// division: before incorporating each bit r < d; d <= 16*Q*S (< 2^34).
+// division: before incorporating each bit r < d; d <= 4*(2^24)^2.
 fn dual_bound(d: u64) -> u64 {
     const NUM: u64 = (Q * S) * (Q * S);
     let (mut t, mut r) = (0, 0);
@@ -79,6 +79,7 @@ fn dual_bound(d: u64) -> u64 {
 }
 
 pub(crate) fn accepts(polys: [&[i8; N]; 4]) -> bool {
+    let mut ok = true;
     let mut dual = 0;
     for k in (1..N).step_by(2) {
         let (mut re, mut im) = ([0i64; 4], [0i64; 4]);
@@ -104,20 +105,15 @@ pub(crate) fn accepts(polys: [&[i8; N]; 4]) -> bool {
         let dh = hi[0] + hi[1];
         // Sums before comparison fit: each upper component is at most
         // (2^24 + 1)^2. In particular 576*dl < 2^60. The lower bound
-        // excludes division by zero; each accepted term is <= 16*Q*S.
-        if hi[0] > S * 255 * 255
-            || hi[1] > S * 255 * 255
-            || hi[2] > S * 3500 * 3500
-            || hi[3] > S * 3500 * 3500
-            || 16 * dl < Q * S
-            || dh > 16 * Q * S
-            || hi[2] + hi[3] > 576 * dl
-        {
-            return false;
-        }
-        dual += dual_bound(dl);
+        // clamp ensures each term <= 16*Q*S, even on rejected inputs.
+        // Accumulate failures to avoid exposing the first failing root.
+        ok &= (hi[0] <= S * 255 * 255) & (hi[1] <= S * 255 * 255);
+        ok &= (hi[2] <= S * 3500 * 3500) & (hi[3] <= S * 3500 * 3500);
+        ok &= (16 * dl >= Q * S) & (dh <= 16 * Q * S);
+        ok &= hi[2] + hi[3] <= 576 * dl;
+        dual += dual_bound(dl.max(Q * S / 16));
     }
-    dual <= 256 * 16822 * S
+    ok & (dual <= 256 * 16822 * S)
 }
 
 #[cfg(test)]
