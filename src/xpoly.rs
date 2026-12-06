@@ -80,22 +80,6 @@ pub(crate) fn FFT_int32(logn: u32, d: &mut [Rx], c: &[i32]) {
     }
 }
 
-pub(crate) fn add(logn: u32, a: &mut [Rx], b: &[Rx]) {
-    for i in 0..1 << logn {
-        a[i] = a[i] + b[i];
-    }
-}
-pub(crate) fn sub(logn: u32, a: &mut [Rx], b: &[Rx]) {
-    for i in 0..1 << logn {
-        a[i] = a[i] - b[i];
-    }
-}
-pub(crate) fn neg(logn: u32, a: &mut [Rx]) {
-    for x in &mut a[..1 << logn] {
-        *x = -*x;
-    }
-}
-
 pub(crate) fn mul_fft(logn: u32, a: &mut [Rx], b: &[Rx]) {
     let hn = 1 << (logn - 1);
     for i in 0..hn {
