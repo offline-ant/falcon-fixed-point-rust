@@ -1,3 +1,5 @@
+#![cfg(feature = "standalone")]
+
 //! Range observation on public test keys. Meaningful with
 //! `--features audit`, where every Q32.64 operation of the signer panics on
 //! leaving the signed 96-bit range and the sampler asserts the analysed

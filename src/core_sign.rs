@@ -8,9 +8,8 @@
 //! fixed-point operations* are unchanged. No approximation is exchanged for a
 //! different approximation. This is not a low-stack Cortex-M implementation.
 //!
-//! All secret-dependent arrays of a signing call live in one [`SignScratch`]
-//! (about 35 KiB), which the caller may place in static memory. It is
-//! scrubbed, best effort, before every return and on drop (`wipe.rs`).
+//! The large signing arrays live in one caller-owned [`SignScratch`].
+//! It is scrubbed before every return and on drop (`wipe.rs`).
 //! Copies in registers, spill slots and the frames of leaf functions are
 //! not reached. The Gram FFT is key-only and is computed once per call
 //! instead of three times per attempt; the values are identical.
@@ -24,12 +23,13 @@
 //! data-dependent. This source is not evidence of constant execution time,
 //! nor of side-channel resistance on any CPU.
 
+#[cfg(any(feature = "standalone", test))]
+use crate::shake::ReferenceShake256;
 use crate::{
     keygen::mq,
     rx::Rx,
     sampler::{self, Fault},
     shake::{hash, Shake256},
-    wipe::scrub,
     wire, xpoly,
 };
 
@@ -41,7 +41,7 @@ type Small = [i8; N];
 type Signed = [i16; N];
 type ModQ = [u16; N];
 
-/// Why [`try_sign`] produced no signature. In every case `out` is untouched.
+/// Why signing produced no signature. In every case `out` is untouched.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum SignError {
     /// The context is longer than 255 bytes.
@@ -97,8 +97,8 @@ struct Basis {
 }
 
 /// Caller-provided working memory for [`try_sign_with`]. Holds every
-/// secret-dependent array of the signing call; it carries no state between
-/// calls and is scrubbed (best effort) before each return and when dropped.
+/// large signing array; it carries no state between calls and is scrubbed
+/// before each return and when dropped.
 pub struct SignScratch {
     basis: Basis,
     // Decoding temporaries: g, G, adj(f), adj(g) and an NTT/encoding buffer.
@@ -115,7 +115,6 @@ pub struct SignScratch {
     seed: [u8; 40],
     gram_fft: [Rx; N / 2],
     // Per attempt.
-    rng: Shake256,
     candidate: [u8; 666],
     c: ModQ,
     cf: Signed,
@@ -150,7 +149,6 @@ impl SignScratch {
             hfg: [0; 40],
             seed: [0; 40],
             gram_fft: [Rx::ZERO; N / 2],
-            rng: Shake256::new(),
             candidate: [0; 666],
             c: [0; N],
             cf: [0; N],
@@ -162,38 +160,8 @@ impl SignScratch {
         }
     }
 
-    fn wipe(&mut self) {
-        scrub(&mut self.basis.f);
-        scrub(&mut self.basis.big_f);
-        scrub(&mut self.basis.f_ntt);
-        scrub(&mut self.basis.big_f_ntt);
-        scrub(&mut self.basis.h_ntt);
-        scrub(&mut self.basis.gram);
-        scrub(&mut self.basis.cross);
-        scrub(&mut self.g);
-        scrub(&mut self.big_g);
-        scrub(&mut self.af);
-        scrub(&mut self.ag);
-        scrub(&mut self.w);
-        scrub(&mut self.pk);
-        scrub(&mut self.hpk);
-        scrub(&mut self.mu);
-        scrub(&mut self.hfg);
-        scrub(&mut self.seed);
-        scrub(&mut self.gram_fft);
-        self.rng.restart();
-        scrub(&mut self.candidate);
-        scrub(&mut self.c);
-        scrub(&mut self.cf);
-        scrub(&mut self.c_big_f);
-        scrub(&mut self.z0);
-        scrub(&mut self.z1);
-        scrub(&mut self.s1);
-        scrub(&mut self.tmp);
-    }
-
     /// Decode and validate `sk` into `self.basis`. False on any defect.
-    fn decode(&mut self, sk: &[u8; 1345]) -> bool {
+    fn decode<H: Shake256>(&mut self, sk: &[u8; 1345]) -> bool {
         let b = &mut self.basis;
         if sk[0] != 0x59
             || wire::trim_i8_decode(&sk[1..385], &mut b.f, 6).is_none()
@@ -221,7 +189,7 @@ impl SignScratch {
         mq::mqpoly_int_to_ext(L, &mut self.w);
         self.pk[0] = 9;
         wire::modq_encode(&self.w, &mut self.pk[1..]);
-        hash(&[&self.pk], &mut self.hpk);
+        hash::<H>(&[&self.pk], &mut self.hpk);
         if sk[1281..] != self.hpk {
             return false;
         }
@@ -273,28 +241,23 @@ impl Default for SignScratch {
     }
 }
 
-impl Drop for SignScratch {
-    fn drop(&mut self) {
-        self.wipe();
-    }
-}
-
 /// Raw message representative. Caller has already checked ctx.len() <= 255.
-fn mu(hpk: &[u8], ctx: &[u8], msg: &[u8], out: &mut [u8; 64]) {
-    hash(&[hpk, &[0, ctx.len() as u8], ctx, msg], out);
+fn mu<H: Shake256>(hpk: &[u8], ctx: &[u8], msg: &[u8], out: &mut [u8; 64]) {
+    hash::<H>(&[hpk, &[0, ctx.len() as u8], ctx, msg], out);
 }
 
 /// H(nonce||mu) mapped to the ring, converted to internal NTT. Public.
-fn challenge(nonce: &[u8], mu: &[u8; 64], c: &mut ModQ) {
-    let mut x = Shake256::new();
-    x.inject(nonce);
-    x.inject(mu);
-    x.flip();
+fn challenge<H: Shake256>(nonce: &[u8], mu: &[u8; 64], c: &mut ModQ) {
+    let mut x = H::new();
+    x.absorb(nonce);
+    x.absorb(mu);
+
     for v in c.iter_mut() {
         loop {
             let mut pair = [0; 2];
-            x.extract(&mut pair);
+            x.squeeze(&mut pair);
             let w = u16::from_le_bytes(pair);
+            crate::wipe::scrub(&mut pair);
             if w < 61445 {
                 *v = w % (Q as u16);
                 break;
@@ -346,7 +309,13 @@ fn acceptable(c: &mut ModQ, h: &ModQ, s1: &Signed, w: &mut ModQ) -> bool {
 
 /// Verify a canonical standard-mode Falcon-512 signature over a raw message.
 /// Context length must fit one octet. Public key coefficients are in NTT order.
+#[cfg(any(feature = "standalone", test))]
 pub fn verify(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool {
+    verify_with::<ReferenceShake256>(pk, ctx, msg, sig)
+}
+
+/// Verify with the supplied SHAKE256 backend. No scratch allocation.
+pub fn verify_with<H: Shake256>(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool {
     if ctx.len() > 255 || pk[0] != 9 || sig[0] != 0x39 {
         return false;
     }
@@ -357,11 +326,11 @@ pub fn verify(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool {
     }
     mq::mqpoly_ext_to_int(L, &mut h);
     let mut hpk = [0; 64];
-    hash(&[pk], &mut hpk);
+    hash::<H>(&[pk], &mut hpk);
     let mut m = [0; 64];
-    mu(&hpk, ctx, msg, &mut m);
+    mu::<H>(&hpk, ctx, msg, &mut m);
     let mut c = [0; N];
-    challenge(&sig[1..41], &m, &mut c);
+    challenge::<H>(&sig[1..41], &m, &mut c);
     acceptable(&mut c, &h, &s1, &mut [0; N])
 }
 
@@ -390,12 +359,14 @@ fn top_guard(d: &[Rx], b: &[Rx]) -> bool {
 /// equation, and enforces C512-Q8-v1. That is not a general certificate of
 /// sampler precision. Returns false on any [`SignError`], leaving `out`
 /// unchanged. Inner Gaussian rejection has no deterministic time bound.
+#[cfg(any(feature = "standalone", test))]
 pub fn sign(sk: &[u8; 1345], ctx: &[u8], msg: &[u8], seed: &[u8], out: &mut [u8; 666]) -> bool {
     try_sign(sk, ctx, msg, seed, out).is_ok()
 }
 
 /// [`sign`] with the reason for a refusal. Uses about 35 KiB of stack for
 /// the scratch; see [`try_sign_with`] to place it elsewhere.
+#[cfg(any(feature = "standalone", test))]
 pub fn try_sign(
     sk: &[u8; 1345],
     ctx: &[u8],
@@ -404,11 +375,12 @@ pub fn try_sign(
     out: &mut [u8; 666],
 ) -> Result<(), SignError> {
     let mut scratch = SignScratch::new();
-    try_sign_with(&mut scratch, sk, ctx, msg, seed, out)
+    try_sign_with::<ReferenceShake256>(&mut scratch, sk, ctx, msg, seed, out)
 }
 
-/// [`try_sign`] with caller-provided working memory, scrubbed before return.
-pub fn try_sign_with(
+/// Sign with caller-provided working memory and SHAKE256 backend. Scratch
+/// is scrubbed before return; on error the output is untouched.
+pub fn try_sign_with<H: Shake256>(
     scratch: &mut SignScratch,
     sk: &[u8; 1345],
     ctx: &[u8],
@@ -416,16 +388,15 @@ pub fn try_sign_with(
     seed: &[u8],
     out: &mut [u8; 666],
 ) -> Result<(), SignError> {
-    let r = attempt_all(scratch, sk, ctx, msg, seed);
-    if r.is_ok() {
+    scratch.with_wipe(|scratch| {
+        attempt_all::<H>(scratch, sk, ctx, msg, seed)?;
         *out = scratch.candidate;
-    }
-    scratch.wipe();
-    r
+        Ok(())
+    })
 }
 
 /// On `Ok` the signature is in `ws.candidate`.
-fn attempt_all(
+fn attempt_all<H: Shake256>(
     ws: &mut SignScratch,
     sk: &[u8; 1345],
     ctx: &[u8],
@@ -435,25 +406,25 @@ fn attempt_all(
     if ctx.len() > 255 {
         return Err(SignError::Context);
     }
-    if !ws.decode(sk) {
+    if !ws.decode::<H>(sk) {
         return Err(SignError::Key);
     }
-    mu(&sk[1281..], ctx, msg, &mut ws.mu);
-    hash(&[&sk[1..769]], &mut ws.hfg);
-    hash(&[b"20261006", &ws.hfg, &ws.mu, seed], &mut ws.seed);
+    mu::<H>(&sk[1281..], ctx, msg, &mut ws.mu);
+    hash::<H>(&[&sk[1..769]], &mut ws.hfg);
+    hash::<H>(&[b"20261006", &ws.hfg, &ws.mu, seed], &mut ws.seed);
     // Key-only: FFT of the Gram polynomial, the root metric of both trees.
     xpoly::FFT_int16_selfadj(L, &mut ws.gram_fft, &ws.basis.gram);
     if !sampler::metric_ok(&ws.gram_fft) {
         return Err(SignError::Range);
     }
     for counter in 0u8..27 {
-        ws.rng.restart();
-        ws.rng.inject(&ws.seed);
-        ws.rng.inject(&[counter]);
-        ws.rng.flip();
+        let mut rng = H::new();
+        rng.absorb(&ws.seed);
+        rng.absorb(&[counter]);
+
         ws.candidate[0] = 0x39;
-        ws.rng.extract(&mut ws.candidate[1..41]);
-        challenge(&ws.candidate[1..41], &ws.mu, &mut ws.c);
+        rng.squeeze(&mut ws.candidate[1..41]);
+        challenge::<H>(&ws.candidate[1..41], &ws.mu, &mut ws.c);
         centered_product(&ws.c, &ws.basis.f_ntt, &mut ws.w, &mut ws.cf);
         centered_product(&ws.c, &ws.basis.big_f_ntt, &mut ws.w, &mut ws.c_big_f);
         ws.z1 = ws.cf;
@@ -462,7 +433,7 @@ fn attempt_all(
         }
 
         ws.tmp[N..N + N / 2].copy_from_slice(&ws.gram_fft);
-        match sampler::sample(true, &mut ws.rng, &mut ws.z1, &mut ws.tmp) {
+        match sampler::sample(true, &mut rng, &mut ws.z1, &mut ws.tmp) {
             Ok(()) => {}
             Err(Fault::Key) => return Err(SignError::Range),
             Err(Fault::Center) => continue,
@@ -477,7 +448,7 @@ fn attempt_all(
         }
         xpoly::mul_fft(L, t, a);
         a[..N / 2].copy_from_slice(&ws.gram_fft);
-        match sampler::sample(false, &mut ws.rng, &mut ws.z0, &mut ws.tmp) {
+        match sampler::sample(false, &mut rng, &mut ws.z0, &mut ws.tmp) {
             Ok(()) => {}
             Err(Fault::Key) => return Err(SignError::Range),
             Err(Fault::Center) => continue,
@@ -523,7 +494,7 @@ mod tests {
             &mut sig
         ));
         let mut d = [0; 32];
-        hash(&[&sig], &mut d);
+        hash::<ReferenceShake256>(&[&sig], &mut d);
         assert_eq!(
             d,
             [
@@ -556,8 +527,8 @@ mod tests {
         one[0] = 1;
         let mut bad = [0; 1345];
         let mut pk = [0; 897];
-        wire::encode_key(&one, &one, &[0; N], &[1; N], &mut bad, &mut pk);
-        assert!(!SignScratch::new().decode(&bad));
+        wire::encode_key::<ReferenceShake256>(&one, &one, &[0; N], &[1; N], &mut bad, &mut pk);
+        assert!(!SignScratch::new().decode::<ReferenceShake256>(&bad));
         assert_eq!(
             try_sign(&bad, b"", b"", b"public draw", &mut sig),
             Err(SignError::Key)
@@ -575,7 +546,7 @@ mod tests {
         let mut ws = SignScratch::new();
         let (mut a, mut b, mut c) = ([0; 666], [1; 666], [2; 666]);
         assert_eq!(
-            try_sign_with(&mut ws, sk, b"ctx", b"one", b"draw", &mut a),
+            try_sign_with::<ReferenceShake256>(&mut ws, sk, b"ctx", b"one", b"draw", &mut a),
             Ok(())
         );
         // No state survives a call: every byte the call wrote is zero again.
@@ -610,12 +581,12 @@ mod tests {
         assert!(clean(&ws));
         // A refused call in between leaves neither output nor residue.
         assert_eq!(
-            try_sign_with(&mut ws, sk, &[0; 256], b"x", b"draw", &mut b),
+            try_sign_with::<ReferenceShake256>(&mut ws, sk, &[0; 256], b"x", b"draw", &mut b),
             Err(SignError::Context)
         );
         assert!(clean(&ws) && b == [1; 666]);
         assert_eq!(
-            try_sign_with(&mut ws, sk, b"ctx", b"one", b"draw", &mut b),
+            try_sign_with::<ReferenceShake256>(&mut ws, sk, b"ctx", b"one", b"draw", &mut b),
             Ok(())
         );
         assert!(try_sign(sk, b"ctx", b"one", b"draw", &mut c).is_ok());

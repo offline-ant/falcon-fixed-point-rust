@@ -200,13 +200,13 @@ fn proposal(b: i32, z0: i32, r: Rx, sc: Scale) -> (i32, u64) {
 
 // Caller guarantees |floor(mu)| <= CENTER_MAX and isigma in the guarded
 // domain. The loop has no deterministic iteration bound.
-fn next(rng: &mut Shake256, mu: Rx, isigma: Rx) -> i32 {
+fn next(rng: &mut impl Shake256, mu: Rx, isigma: Rx) -> i32 {
     let s = mu.floor();
     let r = mu - Rx::of(s);
     let sc = Scale::new(isigma);
     loop {
         let mut bytes = [0; 10];
-        rng.extract(&mut bytes);
+        rng.squeeze(&mut bytes);
         let lo = u64::from_le_bytes(bytes[..8].try_into().unwrap());
         let hi = u16::from_le_bytes([bytes[8], bytes[9]]);
         crate::wipe::scrub(&mut bytes);
@@ -214,8 +214,10 @@ fn next(rng: &mut Shake256, mu: Rx, isigma: Rx) -> i32 {
         if lazy_lt(
             || {
                 let mut b = [0];
-                rng.extract(&mut b);
-                b[0]
+                rng.squeeze(&mut b);
+                let byte = b[0];
+                crate::wipe::scrub(&mut b);
+                byte
             },
             threshold,
         ) {
@@ -224,8 +226,8 @@ fn next(rng: &mut Shake256, mu: Rx, isigma: Rx) -> i32 {
     }
 }
 
-struct Walk<'a> {
-    rng: &'a mut Shake256,
+struct Walk<'a, H: Shake256> {
+    rng: &'a mut H,
     dz: &'a mut [i16; 512],
     off: u16,
     right: bool,
@@ -233,7 +235,7 @@ struct Walk<'a> {
     guard: bool,
 }
 
-impl Walk<'_> {
+impl<H: Shake256> Walk<'_, H> {
     fn leaf(&mut self, tmp: &mut [Rx], init0: bool, noout: bool) -> Result<(), Fault> {
         // Symplectic subtree has reciprocal leaf, scaled by q^2. tmp[2] is
         // a guarded metric, hence a positive divisor with quotient < 2^19.
@@ -350,7 +352,7 @@ impl Walk<'_> {
 /// attempt must not produce a signature.
 pub(crate) fn sample(
     right: bool,
-    rng: &mut Shake256,
+    rng: &mut impl Shake256,
     dz: &mut [i16; 512],
     tmp: &mut [Rx; 1024],
 ) -> Result<(), Fault> {
@@ -370,6 +372,7 @@ pub(crate) fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shake::ReferenceShake256;
 
     #[test]
     fn gaussian_strict_boundaries() {
@@ -441,24 +444,24 @@ mod tests {
         // every threshold (4104 scales x 38 proposals, domain corners
         // included). With `--features audit` the reduction and FACCT
         // range assertions run on all of them.
-        let mut stream = Shake256::new();
-        stream.inject(b"falcon-fx512/sampler-model/v1");
-        stream.flip();
-        let mut digest = Shake256::new();
+        let mut stream = ReferenceShake256::new();
+        stream.absorb(b"falcon-fx512/sampler-model/v1");
+
+        let mut digest = ReferenceShake256::new();
         let mut one = |r: u64, s: u64| {
             let sc = Scale::new(Rx::words(s as u32, (s >> 32) as u32, 0));
             let r = Rx::words(r as u32, (r >> 32) as u32, 0);
             for b in 0..2 {
                 for z0 in 0..19 {
                     let (z, t) = proposal(b, z0, r, sc);
-                    digest.inject(&z.to_le_bytes());
-                    digest.inject(&t.to_le_bytes());
+                    digest.absorb(&z.to_le_bytes());
+                    digest.absorb(&t.to_le_bytes());
                 }
             }
         };
         for _ in 0..4096 {
             let mut buf = [0; 16];
-            stream.extract(&mut buf);
+            stream.squeeze(&mut buf);
             let r = u64::from_le_bytes(buf[..8].try_into().unwrap());
             let s = u64::from_le_bytes(buf[8..].try_into().unwrap());
             one(r, ISIGMA_LO + s % (ISIGMA_HI - ISIGMA_LO + 1));
@@ -468,9 +471,9 @@ mod tests {
                 one(r, s);
             }
         }
-        digest.flip();
+
         let mut out = [0; 32];
-        digest.extract(&mut out);
+        digest.squeeze(&mut out);
         assert_eq!(
             out,
             [
@@ -521,8 +524,8 @@ mod tests {
             assert!(!metric_ok(&[lo, bad, hi]));
         }
         // A root metric outside the range is refused before any draw.
-        let mut rng = Shake256::new();
-        rng.flip();
+        let mut rng = ReferenceShake256::new();
+
         let mut dz = [0; 512];
         let mut tmp = [Rx::ZERO; 1024];
         assert_eq!(sample(true, &mut rng, &mut dz, &mut tmp), Err(Fault::Key));
@@ -573,9 +576,9 @@ mod tests {
             ],
         ];
         for right in [false, true] {
-            let mut rng = Shake256::new();
-            rng.inject(b"sampler tree/512");
-            rng.flip();
+            let mut rng = ReferenceShake256::new();
+            rng.absorb(b"sampler tree/512");
+
             let mut dz = [0; 512];
             let mut tmp = [Rx::ZERO; 1024];
             for i in 0..512 {
@@ -596,21 +599,21 @@ mod tests {
             }
             .tree(9, &mut tmp, right, !right)
             .unwrap();
-            let mut d = Shake256::new();
+            let mut d = ReferenceShake256::new();
             for z in dz {
-                d.inject(&z.to_le_bytes());
+                d.absorb(&z.to_le_bytes());
             }
             if right {
                 for x in &tmp[..512] {
-                    d.inject(&x.frac().to_le_bytes());
-                    d.inject(&x.floor().to_le_bytes());
+                    d.absorb(&x.frac().to_le_bytes());
+                    d.absorb(&x.floor().to_le_bytes());
                 }
             }
             let mut buf = [0; 32];
-            rng.extract(&mut buf);
-            d.inject(&buf);
-            d.flip();
-            d.extract(&mut buf);
+            rng.squeeze(&mut buf);
+            d.absorb(&buf);
+
+            d.squeeze(&mut buf);
             assert_eq!(buf, DIGEST[right as usize]);
         }
     }
@@ -619,15 +622,15 @@ mod tests {
         // First sixteen KAT_SAMPLER_512_{MU,INVSIGMA,OUT} tuples from
         // test_fndsa.c, with FPR mantissas and scaling shifts converted
         // directly into fixed-point (64 + binary exponent). Public seed.
-        let mut rng = Shake256::new();
-        rng.inject(&[
+        let mut rng = ReferenceShake256::new();
+        rng.absorb(&[
             0x97, 0xE0, 0xA2, 0x37, 0x71, 0x24, 0x1D, 0x1D, 0x67, 0xD3, 0x20, 0xDC, 0x78, 0xB9,
             0x67, 0x13, 0xD6, 0xD2, 0x2A, 0x12, 0x13, 0xBB, 0xD7, 0x27, 0x1D, 0xA7, 0x89, 0x61,
             0xF4, 0x95, 0xD9, 0x7E, 0xFC, 0xDF, 0x61, 0x24, 0x83, 0x1C, 0x6F, 0xBD, 0x00,
         ]);
-        rng.flip();
+
         let mut nonce = [0; 40];
-        rng.extract(&mut nonce);
+        rng.squeeze(&mut nonce);
         assert_eq!(
             nonce,
             [

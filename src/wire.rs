@@ -305,7 +305,7 @@ pub fn comp_decode(d: &[u8], v: &mut [i16]) -> bool {
 
 /// Both encodings include the degree. h is already in NTT order with
 /// coefficients in [0,q); never apply the inverse NTT here.
-pub(crate) fn encode_key(
+pub(crate) fn encode_key<H: crate::shake::Shake256>(
     f: &[i8],
     g: &[i8],
     big_f: &[i8],
@@ -319,7 +319,7 @@ pub(crate) fn encode_key(
     trim_i8_encode(f, 6, &mut sk[1..385]);
     trim_i8_encode(g, 6, &mut sk[385..769]);
     trim_i8_encode(big_f, 8, &mut sk[769..1281]);
-    crate::shake::hash(&[pk], &mut sk[1281..]);
+    crate::shake::hash::<H>(&[pk], &mut sk[1281..]);
 }
 
 #[cfg(test)]

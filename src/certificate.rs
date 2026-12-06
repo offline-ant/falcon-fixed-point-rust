@@ -112,6 +112,10 @@ pub(crate) fn accepts(polys: [&[i8; N]; 4]) -> bool {
         ok &= (16 * dl >= Q * S) & (dh <= 16 * Q * S);
         ok &= hi[2] + hi[3] <= 576 * dl;
         dual += dual_bound(dl.max(Q * S / 16));
+        crate::wipe::scrub(&mut re);
+        crate::wipe::scrub(&mut im);
+        crate::wipe::scrub(&mut lo);
+        crate::wipe::scrub(&mut hi);
     }
     ok & (dual <= 256 * 16822 * S)
 }
