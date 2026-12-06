@@ -8,6 +8,8 @@ No FFI, allocator, system RNG, floating-point signer, SIMD dispatch or Cargo
 dependencies. `#![forbid(unsafe_code)]` applies to the whole library.
 Not a claim of FIPS 206 conformance.
 
+This implementation and its qualification tests were prepared with AI assistance (OpenAI GPT-6.2 Astra), independently of the AI-assisted [C research fork](https://github.com/offline-ant/falcon-fixed-point-c). No human security review is implied.
+
 ## Interface and deterministic contract
 
 ```rust,ignore
@@ -25,7 +27,7 @@ private, domain-separated draw derivation. Do not share real keys and draws
 between implementations on the strength of these tests.
 
 The normative research profile is the C worker's
-[`C512-Q8-v1`](../c/CONTRACT.md). The pre-filter milestone has its own Git
+[`C512-Q8-v1`](https://github.com/offline-ant/falcon-fixed-point-c/blob/research/CONTRACT.md). The pre-filter milestone has its own Git
 tag `upstream-exact`, **not** a selectable signing mode. At HEAD, keygen
 runs the integer certificate after the ordinary NTRU solve. It consumes no
 randomness. Failure resumes at `f` on the same SHAKE stream. The signer
