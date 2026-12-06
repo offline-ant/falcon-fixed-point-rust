@@ -76,7 +76,7 @@ class Dual:
         r = fx.div_spec(self.fx, b.fx)
         # The model wraps; the true quotient must be representable with margin.
         q = self.ex / b.ex
-        if q.mag() >= (1 << 30):
+        if abs(self.fx) >= (b.fx << 30):
             raise RangeError("div_spec quotient beyond 2^30")
         return Dual(_chk(r), q)
 

@@ -11,7 +11,12 @@ run python3 iv.py
 run python3 samplerz.py
 run python3 vectors.py
 run python3 ranges.py
+run python3 embeddings.py
+run python3 primitives.py
+run python3 uniform.py
+run python3 composition.py
 if command -v lean >/dev/null; then
+    run lean Product.lean
     run lean Reduction.lean
     echo "Reduction.lean accepted by $(lean --version | cut -d, -f1)"
 else

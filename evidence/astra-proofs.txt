@@ -1,0 +1,107 @@
+== python3 iv.py
+iv selftest ok, P = 320
+== python3 samplerz.py
+S1 constants: LOG2-ln2 in (0,0.22u); 1-LOG2*INV_LOG2 = 0.0337u; INV_2SQRSIGMA0 error 0.1805u
+S2 argument: 0 <= x_fx < 62, |x_fx - x| <= 334u, 0 <= r <= LOG2+2u, si <= 89
+S3 polynomial: sup|p - exp(-x)| <= 2^-51.20 on [0, LOG2+2u]; with floors EP = 2^-51.20
+S4 threshold: EREL = 2^-50.16; absolute term kappa in [-1,4] units of 2^-64
+S5 table: |delta0(z0)| <= 0 2^-79.32 2^-76.90 2^-77.14 2^-78.92 2^-73.46 2^-70.35 2^-67.64 2^-65.35 2^-60.83 2^-56.09 2^-53.19 2^-53.52 2^-42.97 2^-35.96 2^-33.64 2^-24.28 2^-16.60 2^-7.78
+S6 law, uniform over all r and isigma in [0.571600, 0.782570] (64 buckets):
+  alpha=255: SD(P,M) <= 2^-110.70 and R_alpha(M||D)-1 <= 2^-77.53 (cut chosen for <= 2^-76; zc in [15,19])
+consistency: 60 Decimal spot checks (exact integer real-law weights); largest estimated SD(P,M) = 4.775e-35
+  alpha=513: SD(P,M) <= 2^-104.41 and R_alpha(M||D)-1 <= 2^-77.12 (cut chosen for <= 2^-76; zc in [14,19])
+  alpha=255: SD(P,M) <= 2^-110.70 and R_alpha(M||D)-1 <= 2^-81.61 (cut chosen for <= 2^-80; zc in [15,19])
+  alpha=513: SD(P,M) <= 2^-83.57 and R_alpha(M||D)-1 <= 2^-80.24 (cut chosen for <= 2^-80; zc in [14,19])
+  alpha=255, no cut: bound available only for isigma < 0.7068 (41 of 64 buckets)
+  alpha=513, no cut: bound available only for isigma < 0.7035 (40 of 64 buckets)
+samplerz: all checks passed
+== python3 vectors.py
+model threshold digest 5b04d661d6a070331ff799fffdf2e15442de85835ff836030d6a82d0bd2b2edc == digest pinned in src/sampler.rs
+== python3 ranges.py
+3.1 div_spec probe: 40000 operand pairs within (6|a/b|+4) ulp (largest ratio 0.502)
+3.2 key FFTs: Gram intermediates <= 449543496; mixed-term forms have l1 <= 325.948, intermediates <= 343615352
+3.3 tree: THETA in [1.506e-04, 4.000]; |e| <= 81.488; |e*b1| <= 1.000000 a0; |L_fx| <= 1 + 2^-49.0; quotient q^2/a <= 294960
+3.4 right tree: any-history residual norm <= 16794, target norm <= 0, |leaf center| <= 13566 (guard G5 admits 32747)
+3.4 left tree: any-history residual norm <= 16794, target norm <= 760001, |leaf center| <= 773567 (guard G5 admits 32747)
+3.4 largest history-dependent intermediate <= 48640065 = 2^25.54 < 2^30; top product <= 48640001
+ranges: all checks passed
+== python3 embeddings.py
+256 x 256 exact cyclotomic column identities; D error < 2^-37, mixed BEFORE halving < 2^-31
+all split, merge and signed IRNJ phases match paired roots w,-w over child w²
+== python3 primitives.py
+five reciprocal steps: <3u normalized residual; eight inverse-root steps: <33u residual; sqrt abs <32768u
+== python3 uniform.py
+Q8 all-key bounds: max relative inverse-sigma error < 2^-43; center l2 < 2^-26 (RMS < 2^-31)
+right/left root residual norms <= 2118/2118; exact left update norm <= 23642; |floor(fixed center)| <= 25780
+== python3 composition.py
+alpha=127: log R_127(M transcript || exact transcript) < Qs * 2^-31; TV(real,M) <= 27648 Qs * 2^-110
+event bound = 27648 Qs * 2^-110 + (exp(Qs * 2^-31) * Pr_exact[event])^(126/127)
+== lean Product.lean
+== lean Reduction.lean
+Reduction.lean accepted by Lean (version 4.36.0
+== python3 replay.py ../target/history/rust.bin
+key  0: bit-exact with trace; center err rms 2^-47.60 max 2^-45.19; sigma rel err rms 2^-57.99 max 2^-57.02; peak |value| 2^27.2
+key  1: bit-exact with trace; center err rms 2^-47.91 max 2^-45.70; sigma rel err rms 2^-58.01 max 2^-57.04; peak |value| 2^27.2
+key  2: bit-exact with trace; center err rms 2^-47.23 max 2^-44.96; sigma rel err rms 2^-57.97 max 2^-57.00; peak |value| 2^27.2
+key  3: bit-exact with trace; center err rms 2^-47.88 max 2^-45.66; sigma rel err rms 2^-58.06 max 2^-57.07; peak |value| 2^27.2
+key  4: bit-exact with trace; center err rms 2^-47.47 max 2^-45.37; sigma rel err rms 2^-57.90 max 2^-56.43; peak |value| 2^27.2
+key  5: bit-exact with trace; center err rms 2^-47.39 max 2^-45.24; sigma rel err rms 2^-58.03 max 2^-56.95; peak |value| 2^27.2
+key  6: bit-exact with trace; center err rms 2^-47.41 max 2^-45.16; sigma rel err rms 2^-57.93 max 2^-57.02; peak |value| 2^27.2
+key  7: bit-exact with trace; center err rms 2^-47.76 max 2^-45.56; sigma rel err rms 2^-57.92 max 2^-57.05; peak |value| 2^27.2
+key  8: bit-exact with trace; center err rms 2^-47.58 max 2^-45.14; sigma rel err rms 2^-57.83 max 2^-56.32; peak |value| 2^27.2
+key  9: bit-exact with trace; center err rms 2^-47.19 max 2^-44.89; sigma rel err rms 2^-57.97 max 2^-57.06; peak |value| 2^27.2
+key 10: bit-exact with trace; center err rms 2^-47.55 max 2^-45.34; sigma rel err rms 2^-58.02 max 2^-56.98; peak |value| 2^27.2
+key 11: bit-exact with trace; center err rms 2^-47.69 max 2^-45.16; sigma rel err rms 2^-57.99 max 2^-57.07; peak |value| 2^27.2
+key 12: bit-exact with trace; center err rms 2^-47.66 max 2^-45.64; sigma rel err rms 2^-57.99 max 2^-57.04; peak |value| 2^27.2
+key 13: bit-exact with trace; center err rms 2^-47.79 max 2^-45.52; sigma rel err rms 2^-58.00 max 2^-57.06; peak |value| 2^27.2
+key 14: bit-exact with trace; center err rms 2^-47.42 max 2^-45.04; sigma rel err rms 2^-57.98 max 2^-57.00; peak |value| 2^27.2
+key 15: bit-exact with trace; center err rms 2^-47.19 max 2^-44.77; sigma rel err rms 2^-57.99 max 2^-57.02; peak |value| 2^27.2
+key 16: bit-exact with trace; center err rms 2^-47.45 max 2^-45.12; sigma rel err rms 2^-58.01 max 2^-57.05; peak |value| 2^27.2
+key 17: bit-exact with trace; center err rms 2^-47.17 max 2^-44.67; sigma rel err rms 2^-57.97 max 2^-56.71; peak |value| 2^27.2
+key 18: bit-exact with trace; center err rms 2^-47.52 max 2^-44.93; sigma rel err rms 2^-58.05 max 2^-57.06; peak |value| 2^27.2
+key 19: bit-exact with trace; center err rms 2^-46.99 max 2^-44.85; sigma rel err rms 2^-58.00 max 2^-57.13; peak |value| 2^27.2
+key 20: bit-exact with trace; center err rms 2^-46.54 max 2^-44.19; sigma rel err rms 2^-58.05 max 2^-57.06; peak |value| 2^27.2
+key 21: bit-exact with trace; center err rms 2^-47.90 max 2^-45.48; sigma rel err rms 2^-58.04 max 2^-57.05; peak |value| 2^27.2
+key 22: bit-exact with trace; center err rms 2^-47.58 max 2^-45.31; sigma rel err rms 2^-58.00 max 2^-56.94; peak |value| 2^27.2
+key 23: bit-exact with trace; center err rms 2^-47.86 max 2^-45.75; sigma rel err rms 2^-57.98 max 2^-57.07; peak |value| 2^27.2
+24 traces: worst per-key center rms 2^-46.54, sigma rms 2^-57.83; largest single center error 2^-44.19, sigma 2^-56.32
+largest |center| in these traces: 42.3 (guard G5 admits 32747)
+== python3 keycert.py ../target/history/rust.bin
+example 0: all-history center error rms <= 2^-38.60 (l2 2^-33.60); sigma rel err max 2^-57.02 rms 2^-57.99; amplification 4.457; worst residual norm 1903.4; worst |center| 29262.0
+example 1: all-history center error rms <= 2^-38.49 (l2 2^-33.49); sigma rel err max 2^-57.04 rms 2^-58.01; amplification 4.051; worst residual norm 1784.8; worst |center| 25944.0
+example 2: all-history center error rms <= 2^-38.37 (l2 2^-33.37); sigma rel err max 2^-57.00 rms 2^-57.97; amplification 4.417; worst residual norm 1996.3; worst |center| 29144.4
+example 3: all-history center error rms <= 2^-39.05 (l2 2^-34.05); sigma rel err max 2^-57.07 rms 2^-58.06; amplification 4.090; worst residual norm 1782.0; worst |center| 28905.8
+24 keys certified, 0 failed (../target/history/rust.bin)
+  all-history center error: rms <= 2^-37.44, l2 (hence every single center) <= 2^-32.44
+  relative sigma error: max <= 2^-56.32, per-key rms <= 2^-57.83
+  inverse sigma in [0.571688241, 0.782564863]; leaf metric in [8977.501, 16822.000]
+  tree metric in [768.496, 93369.696]; sup|L| exact 0.971846 fixed 0.971846; sup|L_fx - L| <= 2^-51.90
+  top multiplier sup|B/D| 19.7292, error <= 2^-45.93; max |B component|/D 18.8615; top rounding nu <= 2^-47.37
+  worst-case (any history) residual norm <= 2393.7, |center| <= 39506.7; left-tree amplification <= 5.279
+  key-only fixed-point peak |value| 2^27.18
+== python3 keycert.py ../target/corrected/full.kat
+example 0: all-history center error rms <= 2^-38.04 (l2 2^-33.04); sigma rel err max 2^-57.01 rms 2^-58.06; amplification 5.038; worst residual norm 2242.3; worst |center| 37200.5
+example 1: all-history center error rms <= 2^-38.27 (l2 2^-33.27); sigma rel err max 2^-57.09 rms 2^-57.97; amplification 4.303; worst residual norm 1910.6; worst |center| 30941.2
+example 2: all-history center error rms <= 2^-37.36 (l2 2^-32.36); sigma rel err max 2^-57.04 rms 2^-57.99; amplification 4.791; worst residual norm 2020.7; worst |center| 30642.1
+example 3: all-history center error rms <= 2^-38.29 (l2 2^-33.29); sigma rel err max 2^-57.09 rms 2^-57.95; amplification 4.236; worst residual norm 1850.6; worst |center| 29186.5
+24 keys certified, 0 failed (../target/corrected/full.kat)
+  all-history center error: rms <= 2^-37.30, l2 (hence every single center) <= 2^-32.30
+  relative sigma error: max <= 2^-56.94, per-key rms <= 2^-57.95
+  inverse sigma in [0.571722229, 0.782518341]; leaf metric in [8978.568, 16820.000]
+  tree metric in [772.105, 81455.006]; sup|L| exact 0.943171 fixed 0.943171; sup|L_fx - L| <= 2^-54.22
+  top multiplier sup|B/D| 19.4803, error <= 2^-45.45; max |B component|/D 19.3377; top rounding nu <= 2^-47.36
+  worst-case (any history) residual norm <= 2254.2, |center| <= 39645.1; left-tree amplification <= 5.055
+  key-only fixed-point peak |value| 2^27.18
+== python3 keycert.py ../target/corrected/keys512.kat
+example 0: all-history center error rms <= 2^-38.04 (l2 2^-33.04); sigma rel err max 2^-57.01 rms 2^-58.06; amplification 5.038; worst residual norm 2242.3; worst |center| 37200.5
+example 1: all-history center error rms <= 2^-38.79 (l2 2^-33.79); sigma rel err max 2^-57.04 rms 2^-57.99; amplification 4.329; worst residual norm 1887.4; worst |center| 31644.0
+example 2: all-history center error rms <= 2^-37.88 (l2 2^-32.88); sigma rel err max 2^-57.02 rms 2^-57.99; amplification 4.490; worst residual norm 2003.5; worst |center| 30196.0
+example 3: all-history center error rms <= 2^-38.42 (l2 2^-33.42); sigma rel err max 2^-57.08 rms 2^-58.05; amplification 4.774; worst residual norm 2113.9; worst |center| 30797.5
+512 keys certified, 0 failed (../target/corrected/keys512.kat)
+  all-history center error: rms <= 2^-36.88, l2 (hence every single center) <= 2^-31.88
+  relative sigma error: max <= 2^-55.29, per-key rms <= 2^-57.37
+  inverse sigma in [0.571688241, 0.782564863]; leaf metric in [8977.501, 16822.000]
+  tree metric in [769.131, 109796.302]; sup|L| exact 0.971986 fixed 0.971986; sup|L_fx - L| <= 2^-51.04
+  top multiplier sup|B/D| 22.0782, error <= 2^-45.11; max |B component|/D 21.6942; top rounding nu <= 2^-47.23
+  worst-case (any history) residual norm <= 2382.8, |center| <= 46887.0; left-tree amplification <= 5.502
+  key-only fixed-point peak |value| 2^27.18

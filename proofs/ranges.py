@@ -20,6 +20,7 @@ i16. Table constants are the stored ones. Standard library only.
 import re
 import sys
 from fractions import Fraction as Fr
+from math import ceil
 
 import graph as g
 from iv import I, log2_up
@@ -203,8 +204,8 @@ def main():
     check(lam_g < Fr(100001, 100000), "|L_fx| <= 1.00001")
     print("3.3 tree: THETA in [%.3e, %.3f]; |e| <= %.3f; |e*b1| <= %.6f a0; |L_fx| <= 1 + %s; quotient q^2/a <= %d"
           % (float(theta_min), float(theta_max), float(emax), float(prod), "2^%.1f" % log2_up(lam_g - 1),
-             g.QQ // lo))
-    check(g.QQ // lo < LIMIT, "right leaf quotient")
+             ceil(Fr(g.QQ, lo))))
+    check(ceil(Fr(g.QQ, lo)) < LIMIT, "right leaf quotient")
 
     # --- 3.4 history-dependent values ------------------------------------------
     sq2 = rt(2)

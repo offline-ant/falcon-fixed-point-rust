@@ -247,11 +247,11 @@ def consistency(results, edges, alphas, policy):
             if row[1 + k] is None:
                 continue
             R = sum(mid[z] / WM * ((mid[z] / WM) / (rho[z] / Z)) ** (al - 1) for z in w)
-            Rm1 = R.ln() / (al - 1)
+            Rm1 = R ** (D(1) / (al - 1)) - 1
             bnd = D(row[1 + k].numerator) / D(row[1 + k].denominator)
             check(Rm1 <= bnd, "exact Renyi divergence exceeds bound")
         worst_sd = max(worst_sd, sd)
-    print("consistency: 60 exact laws (model) within the uniform bounds; largest exact SD(P,M) = %.3e" % worst_sd)
+    print("consistency: 60 Decimal spot checks (exact integer real-law weights); largest estimated SD(P,M) = %.3e" % worst_sd)
 
 
 def main():
@@ -286,6 +286,11 @@ def main():
                 worst_eta = max(worst_eta, best[0])
                 worst_eps = max(worst_eps, best[1])
                 policy.append(best[2])
+            if target_exp == 80 and al == 255:
+                # Regression gate used by composition.py; printing an absent
+                # policy or rounding a displayed decimal must not suffice.
+                check(ok and worst_eta < Fr(1,2**110) and worst_eps < Fr(1,2**81),
+                      "uniform order-255 statistical/Renyi cut")
             if ok:
                 print("  alpha=%3d: SD(P,M) <= %s and R_alpha(M||D)-1 <= %s (cut chosen for <= 2^-%d; zc in [%d,%d])"
                       % (al, lg(worst_eta), lg(worst_eps), target_exp, min(policy), max(policy)))

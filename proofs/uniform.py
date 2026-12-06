@@ -79,7 +79,6 @@ def run():
         r=up(rt(2)*(s+r)+rt(2)*u+u*n[k-1])
     root=24*r+dg*n[9]+rtop
     l2=rt(B**2+(A*root+B)**2)
-    bits=next(i for i in range(100) if l2>F(1,2**(i+1)))
     assert l2<F(1,2**19)
     # No circular appeal to G5: use an unbounded-integer sample *store*
     # in the mathematical walk. Each exact leaf residual <= 19+l2 < 20.
@@ -94,7 +93,7 @@ def run():
     root=24*r+dg*(right+r)+rtop
     l2=rt(B**2+(A*root+B)**2)
     bits=next(i for i in range(100) if l2>F(1,2**(i+1)))
-    assert l2<F(1,2**24)
+    assert l2<F(1,2**26)
     print('Q8 all-key bounds: max relative inverse-sigma error < 2^-43; center l2 < 2^-%d (RMS < 2^-%d)'%(bits,bits+5))
     print('right/left root residual norms <= %d/%d; exact left update norm <= %d; |floor(fixed center)| <= %d' %tuple(map(ceil,(right,left,shift,zmax+20))))
 

@@ -160,7 +160,7 @@ def _exp_point(x):
     # Halve until |t| <= 1/2, sum the Taylor series with an explicit
     # remainder, then square back with outward rounding.
     k = 0
-    while abs(x) >> k > (1 << (P - 1)):
+    while abs(x) > (1 << (P - 1 + k)):
         k += 1
     t = I(x >> k, -((-x) >> k))  # encloses x/2^k
     n_terms = 80
@@ -177,12 +177,15 @@ def _exp_point(x):
 
 
 def log2_up(x):
-    """Smallest e/1024 (as float) with x <= 2^(e/1024); reporting only."""
-    from math import log2, ceil
+    """Upper exponent on a 0.01 grid; integer comparison, float for display."""
     x = Fraction(x)
     if x <= 0:
         return float("-inf")
-    return ceil(1024 * (log2(x.numerator) - log2(x.denominator)) + 1e-9) / 1024
+    p, q = x.numerator**100, x.denominator**100
+    k = p.bit_length() - q.bit_length()
+    if (p << max(-k, 0)) > (q << max(k, 0)):
+        k += 1
+    return k / 100
 
 
 def selftest():
