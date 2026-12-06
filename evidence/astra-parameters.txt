@@ -1,0 +1,1 @@
+1/sigma and sigma_min Q64 constants certified; computed isigma in 0.5716722908080611 0.782564878055125 ccs <= 0.9999877711993211

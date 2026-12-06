@@ -138,18 +138,20 @@ def div_probe():
     import fxmodel as fx
     rnd = random.Random(512)
     worst = Fr(0)
+    tested = 0
     for _ in range(40000):
         b = rnd.getrandbits(rnd.randrange(50, 84)) | 1          # 2^-14 .. 2^20
         qmag = rnd.randrange(1, 1 << rnd.randrange(1, 30))
         a = rnd.choice((-1, 1)) * min((b * qmag) >> rnd.randrange(0, 8), (1 << 94) - 1)
         if abs(Fr(a, b)) >= (1 << 29):
             continue
+        tested += 1
         out = fx.div_spec(a, b)
         err = abs(Fr(out) - Fr(a << 64, b))
         allowed = 6 * abs(Fr(a, b)) + 4
         check(err <= allowed, "div_spec error lemma violated on a probe")
         worst = max(worst, err / allowed)
-    print("3.1 div_spec probe: 40000 operand pairs within (6|a/b|+4) ulp (largest ratio %.3f)" % float(worst))
+    print("3.1 div_spec probe: %d of 40000 generated pairs checked within (6|a/b|+4) ulp (largest ratio %.3f)" % (tested, float(worst)))
 
 
 def main():
@@ -169,10 +171,15 @@ def main():
     # each of the 256 inputs of a half is 2c[0], 2c[256], c[j]-c[n-j] or c[j]+c[n-j]
     cross_in = 2 * 527101
     # rounding: <= 1/2 ulp per multiplication, amplified by later stages (< 2^40)
+    rad = u / 2  # sqrt(2) stage
+    for lm in range(1, 8):
+        c = max(abs(stored("RNJ", i)) for i in range(1 << lm, 2 << lm))
+        rad = (1 + c)*rad + u/2
+    check(rad < 1, "mixed FFT additive rounding allowance")
     cp = l1 * cross_in + 1
     check(cp < LIMIT, "mixed FFT intermediates")
     print("3.2 key FFTs: Gram intermediates <= %.0f; mixed-term forms have l1 <= %.3f, intermediates <= %.0f"
-          % (float(gp), float(l1), float(cp)))
+          % (ceil(gp), ceil(1000*l1)/1000, ceil(cp)))
 
     # --- 3.3 split and LDL ---------------------------------------------------
     theta_min = min(stored("THETA", i) for i in range(1, 256))
@@ -203,7 +210,7 @@ def main():
     check(emax < 128 and prod < Fr(1001, 1000), "LDL product e*b1 <= 1.001 a0 < 2^19")
     check(lam_g < Fr(100001, 100000), "|L_fx| <= 1.00001")
     print("3.3 tree: THETA in [%.3e, %.3f]; |e| <= %.3f; |e*b1| <= %.6f a0; |L_fx| <= 1 + %s; quotient q^2/a <= %d"
-          % (float(theta_min), float(theta_max), float(emax), float(prod), "2^%.1f" % log2_up(lam_g - 1),
+          % (float(theta_min), float(theta_max), ceil(1000*emax)/1000, ceil(10**6*prod)/10**6, "2^%.2f" % log2_up(lam_g - 1),
              ceil(Fr(g.QQ, lo))))
     check(ceil(Fr(g.QQ, lo)) < LIMIT, "right leaf quotient")
 
@@ -230,12 +237,12 @@ def main():
         leaf_center = t + 1
         worst = max(worst, leaf_center)
         print("3.4 %s tree: any-history residual norm <= %.0f, target norm <= %.0f, |leaf center| <= %.0f (guard G5 admits 32747)"
-              % (tree, float(nbar[9]), float(troot), float(leaf_center)))
+              % (tree, ceil(nbar[9]), ceil(troot), ceil(leaf_center)))
     top = 4 * 16 * nbar[9] * gamma_g + 1         # |z - u - v| in mul_fft
     worst = max(worst, top, Fr(32 * hi))
     check(worst < LIMIT, "history-dependent intermediates")
     print("3.4 largest history-dependent intermediate <= %.0f = %s < 2^30; top product <= %.0f"
-          % (float(worst), "2^%.2f" % log2_up(worst), float(top)))
+          % (ceil(worst), "2^%.2f" % log2_up(worst), ceil(top)))
     check(32747 + 19 <= 32767 and -32747 - 18 >= -32768, "sampled integer fits i16")
     print("ranges: all checks passed")
 

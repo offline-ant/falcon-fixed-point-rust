@@ -5,6 +5,7 @@
 # scripts/oracle.sh + scripts/keys512.sh (under target/); they are skipped
 # with a notice when those files are absent.
 set -euo pipefail
+unset PYTHONOPTIMIZE  # assertions in the interval scripts are proof obligations
 cd "$(dirname "$0")"
 run() { echo "== $*"; timeout 55 "$@"; }
 run python3 iv.py

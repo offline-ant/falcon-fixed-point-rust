@@ -2,7 +2,8 @@
 
 **Status: end-to-end implementation and both differential milestones pass;
 checked sampler, range and per-key precision bounds are in
-[NUMERICS.md](NUMERICS.md); not qualified for deployment.** This is an experimental, standalone
+[NUMERICS.md](NUMERICS.md); independent all-key and composed bounds in
+[ASSURANCE.md](ASSURANCE.md); not qualified for deployment.** This is an experimental, standalone
 `no_std` library for the standard (dynamic-tree) 512 signer of
 [c-fn-dsa-fx32.64](https://github.com/pornin/c-fn-dsa-fx32.64/tree/10e9c031bce4705965305bb7e5923f8cd8e286e5).
 No FFI, allocator, system RNG, floating-point signer, SIMD dispatch or Cargo
@@ -140,44 +141,18 @@ publication or product integration.
 
 ## Qualification boundary
 
-**Numerical.** [NUMERICS.md](NUMERICS.md) states what is now checked and
-under which assumptions: (a) the exact law of the integer SamplerZ is within
-statistical distance 2^-110.7 of a law whose order-255 Rényi divergence from
-the ideal discrete Gaussian is at most 1 + 2^-81.6, for every center and
-every inverse sigma the leaf guard admits; (b) under the run-time guards no
-Q32.64 operation of the signing path overflows, for every key, message and
-history; (c) *per key*, for each key of three public test corpora (512, 24
-and 24 keys, overlapping) and every history,
-center errors have l2 norm <= 2^-31.9 (RMS <= 2^-36.9) and relative sigma
-errors are <= 2^-55.3. These are hand derivations evaluated in exact
-arithmetic on models tied to the code by differential tests; (c) is not
-uniform over accepted keys, and none of it is a security level or a query
-budget. The older statements below remain true.
-
-The Q8 certificate encloses root components using nearest Q24
-twiddles and outward integer rounding. It is a *sufficient*, conservative
-filter for the selected 255/4/3500/24 requirements, not the paper's exact
-candidate law. In particular it uses a bound on the root multiplier and an
-upper sum for the dual norm. A checksum or a verified signature cannot
-show this, nor establish that a finite Gaussian sampler has the desired
-law. See [the qualification report](../../esp-pq/qualification/README.md)
-and [de Almeida Braga et al., Theorem 2 and §8](https://eprint.iacr.org/2026/1531).
-The authors' artifact uses different thresholds and computation paths.
-
-The same-history test ties this Rust path to the C worker's **measured**
-errors on those fixtures. See `../c/evidence/history.log`: the largest
-per-key center and relative sigma RMS in that sample were about 2^-46.58
-and 2^-57.38. The observed primitive division error reached 35,302 units
-of 2^-64, larger than 2^-51 absolute; the original division comment is
-not a uniform error theorem. The C worker's interval work on Gram FFTs
-and dynamic leaves concerns only parts of the calculation. Neither a
-uniform same-history center-error bound over accepted keys, messages and
-all sampler histories, nor the required distributional bound for the
-actual finite CDT/rounded Bernoulli decisions follows from our tests.
-There is no proof here of whole-program cross-target equality for every
-seed, unforgeability or a safe signature-query budget. If the sampler ever
-has to change, its deterministic algorithm/domain needs joint review and
-new vectors; switching modes behind this API would be unsafe.
+**Numerical.** [ASSURANCE.md](ASSURANCE.md) reviews the exact graph and the
+five gates of [NUMERICS.md](NUMERICS.md). For every Q8-admitted key with
+valid modular inputs, every challenge and finite-proposal history, the model's
+center error l2 is <2^-26, RMS <2^-31; maximum relative inverse-sigma error
+is <2^-43 (including the analytic parameter). The weighted residual argument
+keeps the fixed center floor within ±25,780. These are hand proofs with
+exact/interval inequality checks, **not** worst cases inferred from vectors
+or mechanically verified Rust. The conditional probability transfer compares
+adaptive transcripts including rejects with a specified exact oracle; it is
+not a security level or permission to serve a number of signing queries.
+Key distribution, deterministic-XOF assumptions and code refinement matter.
+The Q8 rule is sufficient but conservative, not the paper's exact key law.
 
 **Timing.** Addresses in the twiddle table and convolution loops depend on
 public indices. The certificate uses fixed-iteration integer long division
@@ -193,16 +168,16 @@ relevant. No timing, EM/power, fault or physical-hardware qualification.
 **Memory and failure.** No dynamic allocation, OS entropy or host imports
 are required. The wasm32 matrix module ran with no imports and a 1 MiB
 configured stack. In this release build, `scripts/frames.sh` shows **function
-frames alone** of 24,800 bytes (keygen), 33,232 bytes (sign), 3,216 bytes
+frames alone** of 24,800 bytes (keygen), 33,232 bytes (sign), 4,240 bytes
 (verify); with `*_with` the scratch is the caller's and those frames are
 small. Nested frames, callers and toolchain options matter. These are
 not stack high-water bounds. Stack exhaustion may abort/trap, not return
-false. All secret-dependent arrays of signing and key generation live in
-one scratch structure that is overwritten before every return and on drop,
+false. The main signing and keygen work buffers live in caller-placeable
+scratch structures overwritten before normal return and on drop,
 and SHAKE states are overwritten on drop; in this wasm build the stores are
-present (`evidence/wasm-frames.txt`). This is best effort in safe Rust:
+present (`evidence/astra-matrix.txt`). This is best effort in safe Rust:
 there is **no guaranteed erasure**, and compiler copies in registers, spill
-slots or leaf-function frames (e.g. `acceptable`, Keccak) are not all reached. The caller owns and
+slots or leaf-function frames (e.g. Keccak) are not all reached. The caller owns and
 must protect its seeds, key and draw; wiping caller storage alone does not
 wipe those temporaries. No allocator in the library is not an erasure or
 small-device suitability claim. Native ARM hardware, board stack, integrated

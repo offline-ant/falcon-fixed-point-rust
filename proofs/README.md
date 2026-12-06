@@ -1,6 +1,6 @@
 # Checked bounds (research tooling, not library code)
 
-`./run.sh` re-runs everything in under a minute with standard-library
+`./run.sh` re-runs everything in bounded steps with standard-library
 Python 3 and the installed Lean 4; no network or packages. Statements,
 derivations and limits are in [../NUMERICS.md](../NUMERICS.md).
 
@@ -18,3 +18,11 @@ derivations and limits are in [../NUMERICS.md](../NUMERICS.md).
 
 The models are tied to the Rust code by differential tests only. Public
 test keys only; never feed a real key to these scripts.
+
+Follow-up proofs and assumptions: [ASSURANCE.md](../ASSURANCE.md).
+`embeddings.py` checks the real input FFT columns as cyclotomic identities
+and encloses the rounded forms. `primitives.py` bounds the Newton steps;
+`Product.lean` checks the rounded product decomposition. `uniform.py`
+propagates Q8 errors without reading a key corpus. `composition.py` checks
+the constants for the explicit transcript event comparison. Run with
+`python3` (without `-O`; assertions are proof obligations).

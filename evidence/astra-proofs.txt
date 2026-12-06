@@ -18,12 +18,12 @@ samplerz: all checks passed
 == python3 vectors.py
 model threshold digest 5b04d661d6a070331ff799fffdf2e15442de85835ff836030d6a82d0bd2b2edc == digest pinned in src/sampler.rs
 == python3 ranges.py
-3.1 div_spec probe: 40000 operand pairs within (6|a/b|+4) ulp (largest ratio 0.502)
-3.2 key FFTs: Gram intermediates <= 449543496; mixed-term forms have l1 <= 325.948, intermediates <= 343615352
-3.3 tree: THETA in [1.506e-04, 4.000]; |e| <= 81.488; |e*b1| <= 1.000000 a0; |L_fx| <= 1 + 2^-49.0; quotient q^2/a <= 294960
+3.1 div_spec probe: 40000 of 40000 generated pairs checked within (6|a/b|+4) ulp (largest ratio 0.502)
+3.2 key FFTs: Gram intermediates <= 449543497; mixed-term forms have l1 <= 325.949, intermediates <= 343615352
+3.3 tree: THETA in [1.506e-04, 4.000]; |e| <= 81.488; |e*b1| <= 1.000001 a0; |L_fx| <= 1 + 2^-48.98; quotient q^2/a <= 294961
 3.4 right tree: any-history residual norm <= 16794, target norm <= 0, |leaf center| <= 13566 (guard G5 admits 32747)
-3.4 left tree: any-history residual norm <= 16794, target norm <= 760001, |leaf center| <= 773567 (guard G5 admits 32747)
-3.4 largest history-dependent intermediate <= 48640065 = 2^25.54 < 2^30; top product <= 48640001
+3.4 left tree: any-history residual norm <= 16794, target norm <= 760002, |leaf center| <= 773567 (guard G5 admits 32747)
+3.4 largest history-dependent intermediate <= 48640066 = 2^25.54 < 2^30; top product <= 48640002
 ranges: all checks passed
 == python3 embeddings.py
 256 x 256 exact cyclotomic column identities; D error < 2^-37, mixed BEFORE halving < 2^-31
@@ -34,6 +34,7 @@ five reciprocal steps: <3u normalized residual; eight inverse-root steps: <33u r
 Q8 all-key bounds: max relative inverse-sigma error < 2^-43; center l2 < 2^-26 (RMS < 2^-31)
 right/left root residual norms <= 2118/2118; exact left update norm <= 23642; |floor(fixed center)| <= 25780
 == python3 composition.py
+exact-Gaussian alias probability < 2^-958 per attempt
 alpha=127: log R_127(M transcript || exact transcript) < Qs * 2^-31; TV(real,M) <= 27648 Qs * 2^-110
 event bound = 27648 Qs * 2^-110 + (exp(Qs * 2^-31) * Pr_exact[event])^(126/127)
 == lean Product.lean

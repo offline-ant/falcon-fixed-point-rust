@@ -1,10 +1,15 @@
 # Numerical assurance of the Rust signer: what is checked, what is assumed
 
+**Independent follow-up:** [ASSURANCE.md](ASSURANCE.md) reviews the five gates
+at the end of this baseline analysis, including a uniform Q8 center bound,
+conditional guard unreachability, and an adaptive probability transfer.
+The baseline assumptions and limits below describe what §§1–4 alone establish.
+
 Scope: degree 512, the standard dynamic-tree path of this crate at HEAD,
 profile C512-Q8-v1. Notation: u = 2^-64 (one Q32.64 ulp), q = 12289.
 Everything below is reproduced by `proofs/run.sh` (standard-library Python
-3 with outward-rounded 320-bit interval arithmetic, plus one Lean 4 lemma);
-the transcript is `evidence/proofs.txt`.
+3 with outward-rounded 320-bit interval arithmetic, plus Lean 4 integer lemmas);
+baseline transcript `evidence/proofs.txt`, reviewed results `evidence/astra-proofs.txt`.
 
 **Status of each kind of statement.**
 
@@ -26,12 +31,12 @@ the transcript is `evidence/proofs.txt`.
   reals with exact constants, same sampled integers) is Falcon's ffSampling
   with the symplectic tree on fractional targets. All center and sigma errors
   below are differences between the fixed-point program and this exact
-  graph. The identification with the reference algorithm is not proved here.
+  graph. The identification with the reference algorithm is not proved in §§1–4.
 - A2. The SHAKE256 output is an ideal uniform byte stream.
 - A3. `rx_div_spec` satisfies |result - a/b| < (6|a/b| + 4)u for b > 0 and
   |a/b| < 2^30, and `rx_sqrt_spec` keeps a fractional iterate on
   (6327, 16823): the derivations in `../c/NUMERICS.md`. Used only for the
-  *range* statement (section 3); probed on 40,000 operand pairs, observed
+  *range* statement (section 3); probed with 40,000 generated pairs, observed
   under the `audit` feature, not re-proved. Sections 2 and 4 do not use A3
   (they evaluate the integer model directly).
 - A4. The model/code correspondence above (differential, not proved).
@@ -40,18 +45,18 @@ the transcript is `evidence/proofs.txt`.
 
 | Statement | Quantifier | Kind |
 |---|---|---|
-| SamplerZ law: SD(P, M) <= 2^-110.70 and R_255(M ‖ D_{Z,1/isigma,c}) <= 1 + 2^-81.61 (alpha = 513: 2^-83.58, 2^-80.25) | every 64-bit fractional center, every inverse sigma in [0.5716, 0.78257]; per call | checked; A2, A4 |
+| SamplerZ law: SD(P, M) <= 2^-110.70 and R_255(M ‖ D_{Z,1/isigma,c}) <= 1 + 2^-81.61 (alpha = 513: 2^-83.57, 2^-80.24) | every 64-bit fractional center, every inverse sigma admitted by the integer guard; per call | checked; A2, A4 |
 | No Q32.64 overflow, valid div/sqrt preconditions, sampled integer fits i16 | every key, message, history, as long as no run-time guard trips | checked; A3, A4 |
-| Per-key all-history center error: l2 over the 1024 centers <= 2^-31.89, RMS <= 2^-36.89; relative sigma error max <= 2^-55.30, per-key RMS <= 2^-57.38 | each key of three public test corpora (512, 24, 24 keys; they overlap); every message and history on which no guard trips | checked per key; A4 |
-| Same-history replay: center error RMS <= 2^-46.55 (max 2^-44.20), sigma max 2^-56.33 | 24 recorded public histories, with rigorous enclosures of each error | observed |
+| Per-key all-history center error: l2 over the 1024 centers <= 2^-31.88, RMS <= 2^-36.88; relative sigma error max <= 2^-55.29, per-key RMS <= 2^-57.37 | each key of three public test corpora (512, 24, 24 keys; they overlap); every message and history on which no guard trips | checked per key; A4 |
+| Same-history replay: center error RMS <= 2^-46.54 (max 2^-44.19), sigma max 2^-56.32 | 24 recorded public histories, with rigorous enclosures of each error | observed |
 
-Not established: any bound uniform over all certificate-accepted keys for
+Not established by §§1–4 alone: any bound uniform over all certificate-accepted keys for
 centers; A1; a security level or signature-query budget; constant time.
 
 ## 2. The concrete integer sampler (`proofs/samplerz.py`)
 
 Fix the fractional center r in [0,1) (any 64-bit value) and a representable
-inverse sigma i in [ISIGMA_LO, ISIGMA_HI] = [0.5716, 0.78257] (the leaf guard
+inverse sigma i in [ISIGMA_LO, ISIGMA_HI] in integer ulps (both decimal endpoints 0.5716 and 0.78257 scaled and floored; the leaf guard
 of `src/sampler.rs`; the script reads the two constants from that file).
 One proposal draws 80 uniform bits: bit 0 is b, the other 79 give z0 with
 probability exactly P0(z0)/2^79, where P0 are the differences of the stored
@@ -81,30 +86,30 @@ minus an interval enclosure of exp at 512 midpoints, order 13, explicit
 remainder.
 
 2.4 *Threshold (S4).* T/2^64 = ccs * exp(-x) * (1 + e) - k/2^64 with
-|e| <= 2^-50.17 and -1 <= k <= 4, where x is the real argument and the
+|e| <= 2^-50.16 and -1 <= k <= 4, where x is the real argument and the
 factor 2^-si is exact for si <= 63; for 64 <= si <= 89 the capped shift is
 absorbed in the tail hop below. y >= 1, so `(y << 1) - 1` does not wrap.
 
 2.5 *Table (S5).* P0(z0)/P0(0) = exp(-z0^2/(2 sigma0^2)) (1 + d0(z0)) with
-|d0| <= 2^-79.3 ... 2^-7.79 (z0 = 1 ... 18; the large values sit in the far
+|d0| <= 2^-79.3 ... 2^-7.78 (z0 = 1 ... 18; the large values sit in the far
 tail, where the table has few bits).
 
 2.6 *Law (S6).* Because the tail entries are coarse and the shift is capped,
-a pure Rényi bound at order 255 exists only for i < 0.7068. The general
+this method obtains a small no-cut Rényi bound at order 255 only for the lower buckets (i below about 0.7068). The general
 statement uses one statistical hop: M is the law with the true weights for
 z0 < zc and ideal Gaussian weights for z0 >= zc (cut zc in 14..19 chosen per
 bucket of i; 64 buckets). Then, uniformly in r and i,
 
     SD(P, M) <= 2^-110.70,   R_255(M ‖ D_{Z, 1/i, r}) <= 1 + 2^-81.61,
-    alpha = 513:  SD <= 2^-83.58,  R_513 <= 1 + 2^-80.25,
+    alpha = 513:  SD <= 2^-83.57,  R_513 <= 1 + 2^-80.24,
 
 where D is the ideal discrete Gaussian on all of Z (the mass outside
-{-18..19} is included). 60 exact laws of the model are checked against the
+{-18..19} is included). 60 laws with exact integer weights are spot-checked numerically against the
 uniform bounds. Here 1/i is the *computed* sigma and r the *computed*
 center: errors of those two inputs are sections 3-4, not this section.
 
-Not shown: independence across calls is A2; a composed security statement
-(the paper's Theorems 1-2 model SamplerZ as ideal and leave this open). As
+Independence of fresh streams is A2. Section 2 alone does not give a
+composed statement; see ASSURANCE.md §3. As
 arithmetic only: 2^-81.61 <= 1/(4N) holds for N <= 2^79, and N calls add
 N * 2^-110.70 statistical distance.
 
@@ -134,34 +139,34 @@ fits its `i16` slot (32747 + 19 <= 32767).
 
 3.2 Key FFTs. Gram coefficients are <= 16822 in magnitude (Cauchy-Schwarz),
 mixed coefficients <= 527101. Gram: triangle-inequality propagation through
-`integer_selfadj` with the stored constants gives <= 449,543,496. Mixed
+`integer_selfadj` with the stored constants gives <= 449,543,497. Mixed
 term: the linear form held by every slot/product at every stage has l1 norm
-<= 325.948, so every intermediate is <= 343,615,352. Both < 2^30.
+<= 325.949, so every intermediate is <= 343,615,352. Both < 2^30.
 
 3.3 Split and LDL. The mean a0 of two guarded metrics is in range;
 |b1| <= 2*IRNJ*a0. The divisor THETA*a0 >= 1.506e-4 * 512 > 0.07; the
 stored quotient satisfies |e| <= 81.49 and |e*b1| <= 1.000001 a0 < 2^19. The
-multiplier of `mul_iXadj_fft` has modulus |L_fx| <= 1 + 2^-49 at every
-node (exactly: |L| <= 1). The right leaf quotient q^2/a <= 294,960.
+multiplier of `mul_iXadj_fft` has modulus |L_fx| <= 1 + 2^-48.98 at every
+node (exactly: |L| <= 1). The right leaf quotient q^2/a <= 294,961.
 
 3.4 History-dependent values. Let nu be the Euclidean norm in the
 normalization where split/merge are isometries. A leaf residual is at most
 19 per coordinate whatever the target; the recursion
 nbar_k = sqrt((nbar_{k-1}(1+|L|) + m)^2 + nbar_{k-1}^2) + m' gives an
 any-history root residual norm <= 16,794, hence with G3 a left-tree target
-norm <= 760,001. Every split, product, update and merge is then
-<= 48,640,065 < 2^30.
+norm <= 760,002. Every split, product, update and merge is then
+<= 48,640,066 < 2^30.
 
 3.5 What the guards mean. G1-G4 are key-only. `proofs/keycert.py` checks
 them directly for each key it certifies. For certificate-accepted keys in
 general they follow from the exact bounds [q/16, 16q], [q^2/16822, 16822]
 and |B| <= 24 D *together with* the C workstream's fixed-point tree
 derivation (`../c/NUMERICS.md`, reviewable, not machine-checked): conditional.
-G5 is history-dependent and is **not** implied by G1-G4: the any-history
+G5 is history-dependent. The coarse G1-G4 argument does **not establish** G5: the any-history
 bound on a left leaf center is 773,567 in general and 25,944-46,887 for
 the certified test keys, while the largest |center| in the 24 traces is
 42.3. In exact Falcon large centers have negligible probability (the
-paper's Lemma 12 is probabilistic); no all-history bound below 32747 exists.
+paper's Lemma 12 is probabilistic); this alone says nothing about reachability. ASSURANCE.md derives a stronger bound using Q8 and the concrete sampler’s finite support.
 
 **Deviation to review jointly.** Where the pinned C would continue (wrapping
 the `int16_t` store on a G5 state, or computing on out-of-domain operands
@@ -177,7 +182,7 @@ an agreed change of C512-Q8-v1.
 
 For one key, the key-only part of the signer (both FFTs, top reciprocals,
 both trees to the 1024 inverse sigmas) is evaluated twice: with the integer
-model (the values Rust computes) and over the exact graph in interval
+model (the values Rust computes) and over the exact graph (stored global inverse-sigma constant) in interval
 arithmetic. This yields rigorous per-key enclosures of: each relative sigma
 error; at every node sup|L|, sup|L_fx| and sup|L_fx - L|; at the top
 sup|B/D| and its fixed-point error. No primitive error lemma is used.
@@ -204,25 +209,24 @@ B/D) + top rounding.
 Result (worst over the 512-key public corpus; 24-key corpora are similar):
 for every message, challenge and history on which no guard trips,
 
-    l2 over 1024 centers <= 2^-31.89  (so each center, and RMS <= 2^-36.89)
-    relative sigma error: max <= 2^-55.30, RMS <= 2^-57.38
+    l2 over 1024 centers <= 2^-31.88  (also bounds each center; RMS <= 2^-36.88)
+    relative sigma error: max <= 2^-55.29, RMS <= 2^-57.37
     left-tree amplification A <= 5.502, sup|L| <= 0.971986, sup|B/D| <= 22.08
 
 The recorded histories (`proofs/replay.py`, bit-exact with the Rust and C
-traces) have RMS <= 2^-46.55: the bound is about 2^10 loose.
+traces) have RMS <= 2^-46.54: the bound is about 2^10 loose.
 
-**Limits.** (i) Per key: keygen does not run this certificate, and nothing
-here bounds centers uniformly over accepted keys. A uniform result would
-need either a proof from the Q8 certificate or an integer per-key center
-certificate inside key generation (a change for joint review). (ii) The
+**Limits.** (i) Per key: keygen does not run this certificate, and this per-key
+recursion alone does not quantify over untested keys. For a uniform bound
+from Q8 without changing keygen, see ASSURANCE.md §2. (ii) The
 recursion is a hand derivation evaluated exactly; it needs independent
 review. Its only empirical cross-check is that the 24 replayed histories lie
 below it. (iii) A1. (iv) Arithmetic only, not a claim: ignoring the O(.)
 factors of Theorem 2 of ePrint 2026/1531, alpha*Dt^2/2 <= 1/(4N) at
-Dt = 2^-36.89, alpha = 255, N = 2^10 Qs would hold up to Qs about 2^54; the
-measured 2^-46.55 is not a bound and gives no budget.
+Dt = 2^-36.88, alpha = 255, N = 2^10 Qs would hold up to Qs about 2^54; the
+measured 2^-46.54 is not a bound and gives no budget.
 
-## 5. Open gates
+## 5. Open gates at the baseline (see ASSURANCE.md for review)
 
 1. A1 (exact graph = reference ffSampling) and independent review of
    sections 2-4 and of the scripts.

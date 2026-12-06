@@ -132,9 +132,8 @@ def s3_polynomial():
         bound += hk / factorial(13)  # |e^(13)| = exp(-xi) <= 1
         worst = max(worst, bound)
     ep = worst + trunc * Fr(1, 1 << 63)
-    # y >= 2^63 (exp(-ximax) - ep) > 2^62: with ccs >= 2^63 the final
-    # mulhi is >= 1, so (f << 1) - 1 does not wrap.
-    check(Fr(1, 2) - Fr(1, 1 << 60) - ep > Fr(1, 4), "y > 2^61")
+    # With ccs >= 2^63 the final mulhi is >= 1.
+    check((-I.of(ximax)).exp().lof - ep > Fr(1, 4), "y > 2^61")
     print("S3 polynomial: sup|p - exp(-x)| <= %s on [0, LOG2+2u]; with floors EP = %s" % (lg(worst), lg(ep)))
     return ep, ximax
 
