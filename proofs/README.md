@@ -1,29 +1,26 @@
-# Checked bounds (research tooling, not library code)
+# Checking the mathematical bounds
 
-`./run.sh` re-runs everything in bounded steps with standard-library
-Python 3 and the installed Lean 4; no network or packages. Statements,
-derivations and limits are in [../NUMERICS.md](../NUMERICS.md).
+From the Rust root run `proofs/run.sh` (standard-library Python 3, 55 s per step). **Read the log:**
+an exit of zero can include skipped Lean or corpus checks. For full
+coverage use an existing Lean 4 executable on PATH and first create `target/history/rust.bin`,
+`target/corrected/full.kat` and `target/corrected/keys512.kat` with the
+[public fixture commands](../tests/README.md#run-the-corrected-matrix). Run Python without `-O`;
+assertions are proof obligations. Only use public test keys.
 
-| File | Role |
-|---|---|
-| `iv.py` | Outward-rounded interval arithmetic on integers (320 fractional bits), with exp and sqrt enclosures and a self-test. |
-| `fxmodel.py` | Integer model of the Q32.64 primitives and of the sampler's accept/reject arithmetic. |
-| `vectors.py` | Digest of 155,952 model thresholds; must equal the one pinned in `src/sampler.rs` (`proposal_matches_model`). |
-| `samplerz.py` | Sampler-law bounds (NUMERICS 2). Reads the inverse-sigma guard constants from `src/sampler.rs`. |
-| `isochronous.py` | Unnormalized concrete acceptance, geometric-count KL, catch-up probability and ideal coset normalizer variation ([work model](../ISOCHRONOUS.md)). |
-| `Reduction.lean` | The integer argument-reduction lemma of NUMERICS 2.2. |
-| `ranges.py` | Range theorem under the run-time guards (NUMERICS 3). Reads guard constants and tables from `src/`. |
-| `graph.py` | Dual fixed-point/exact-interval port of the signing operation graph; every table entry is checked to be the nearest value of its defining formula. |
-| `replay.py` | Bit-exact replay of the public traces from `scripts/history.sh`, with enclosed same-history errors (observation). |
-| `keycert.py` | Per-key all-history center/sigma certificate (NUMERICS 4) for the keys in a trace or KAT file. |
+For the analytic global parameter check, run `python3 "$C/qual/parameters.py"` in the same
+qualification environment (`C` as in the fixture commands). This check is not part of `run.sh`.
 
-The models are tied to the Rust code by differential tests only. Public
-test keys only; never feed a real key to these scripts.
+| Question | Tools in this directory | Derivation |
+|---|---|---|
+| What arithmetic is modeled? | `iv.py` (320-bit outward enclosures); `fxmodel.py` (integer operations); `graph.py` (integer/real graph and table checks); `vectors.py` (155,952-threshold digest) | [Assumptions](../NUMERICS.md#1-assumptions-and-evidence) |
+| What is the returned leaf law? | `samplerz.py`, `Reduction.lean` | [S1–S6](../NUMERICS.md#2-the-concrete-integer-sampler) |
+| What fits, and with what per-key error? | `ranges.py`, `keycert.py`, `replay.py` | [Guards](../NUMERICS.md#3-range-theorem-for-the-guarded-signer), [per-key recursion](../NUMERICS.md#4-per-key-all-history-analysis) |
+| What holds without a key corpus? | `embeddings.py`, `primitives.py`, `Product.lean`, `uniform.py`, `composition.py` | [Exact graph, uniform bound and adaptive output law](../ASSURANCE.md) |
+| What about work? | `isochronous.py` (acceptance mass, KL of counts, refills, ideal normalizers and pinned example); `finite.py` (separate bounded-schedule shortage) | [Work comparison](../ISOCHRONOUS.md), [finite alternative](../SIGNING-TIMING.md#shortage-bound) |
 
-Follow-up proofs and assumptions: [ASSURANCE.md](../ASSURANCE.md).
-`embeddings.py` checks the real input FFT columns as cyclotomic identities
-and encloses the rounded forms. `primitives.py` bounds the Newton steps;
-`Product.lean` checks the rounded product decomposition. `uniform.py`
-propagates Q8 errors without reading a key corpus. `composition.py` checks
-the constants for the explicit transcript event comparison. Run with
-`python3` (without `-O`; assertions are proof obligations).
+The [baseline](../evidence/proofs.txt), [Astra follow-up](../evidence/astra-proofs.txt),
+[scheduled-reader](../evidence/isochronous.txt) and [division](../evidence/division.txt) records
+belong to distinct revisions. The scripts check inequalities and integer identities, not the entire
+derivations or Rust binaries. The
+[later TV refinement](../ISOCHRONOUS.md#follow-up-a-shorter-tv-bound) is a hand calculation, not
+output of `isochronous.py`.

@@ -1,88 +1,77 @@
-# End-to-end differential (public data only)
+# Reproducing the public byte comparisons
 
-`tests/tools/oracle.c` reproduces the public input schedule in
-`esp-pq/qualification/falcon_transcript.c`. This C **test executable** is
-separately built against the chosen C checkout; Rust never loads or links it.
-The pinned baseline is Thomas Pornin's c-fn-dsa-fx32.64 at
-`10e9c031bce4705965305bb7e5923f8cd8e286e5` (Unlicense). Do not use any of
-the test keys or draw derivations for signing real data.
+The [C test executable](tools/oracle.c) follows esp-pq's `qualification/falcon_transcript.c` input
+schedule. It runs separately; Rust does not load it. Never use these seeds, keys or draw derivations
+for real signatures.
 
-Each `full.kat` contains 24 records, one per master (`[i; 32]`, i=0..23).
-A record is `kg[32] || sk[1345] || pk[897]` then, three times,
-`msg[64] || draw[40] || sig[666] || alt_draw[40] || alt_sig[666]`.
-`tests/vectors/master00.kat` is the first 6702-byte record (identical for
-both C keygens). `cargo test --release --offline --test public_kat` checks it.
-Seeded Rust keygen is checked against every signing and verifying key byte;
-Rust signs with its generated private key, and tests both draws against the
-entire expected signature. All signatures must verify; changed context and
-message must not. The historical verifier sees the *Rust-generated* public
-transcript, not the full fixture. wasm32 runs the same comparison in a
-no_std, zero-import cdylib; there is no host callback for crypto or entropy.
-No test harness or fixture is included in the shipped library.
+## Run the corrected matrix
 
-`master00-edges.kat` has two additional 666-byte signatures: empty raw
-message and context; then a 255-byte context with a 137-byte raw message.
-In the latter case the first attempt fails. The selected public draw (index
-654) gives a signature containing attempt **1**'s nonce. `oracle.sh` checks
-this independently with Python hashlib, without inspecting internal Rust or
-C sampler state. Cross-target tests compare both complete signatures and
-reject a 256-byte context. This demonstrates one actual retry; it is not
-coverage of all 27-attempt histories.
-
-Run from rust/. With the Rust **upstream-only milestone** (`upstream-exact`) checked out, using the scripts at that tag:
+From the Rust root, set `C` to the absolute path of the
+[corrected C tree](https://github.com/offline-ant/falcon-fixed-point-c/tree/945fa08dc67e7d153abb52adb6b902de62193cf4)
+(same tree as qualification revision `98087010`). Use existing tools and Cargo cache:
 
 ```sh
-scripts/oracle.sh
-scripts/matrix.sh target/oracle
+out=target/corrected
+scripts/oracle.sh "$C" "$out"
+export FALCON_KAT=$PWD/$out/full.kat
+cargo test --frozen --release
+cargo test --frozen --release --features alloc
+cargo test --frozen --release --no-default-features
+cargo test --frozen --release --no-default-features --features alloc
+cargo test --frozen --release --features audit
+RUSTFLAGS='-C overflow-checks=yes' cargo test --frozen --release
+scripts/matrix.sh "$out"                     # or add native, wasm or arm64
+RUSTFLAGS='-C overflow-checks=yes' scripts/keys512.sh "$out"
+scripts/history.sh "$C"
+proofs/run.sh                                # check log for skipped steps
 ```
 
-With the corrected Rust keygen (same public API):
+`oracle.sh` writes under `target/`, not in C. The matrix needs clang, Python 3, Rust targets, Node,
+aarch64-linux-musl-gcc and qemu-aarch64; its native lane expects the separate cached esp-pq
+historical-verifier harness at the path in [the script](../scripts/matrix.sh). The WASM cdylib has no
+host imports. `audit` enables panicking range checks for tests; it is not a signing configuration. See
+the [proof guide](../proofs/README.md) and
+[platform fixture instructions](../qualification/README.md#reproduce).
 
-```sh
-scripts/oracle.sh ../c target/corrected
-scripts/matrix.sh target/corrected
-```
+## Milestones
 
-The optional second matrix argument selects `native`, `arm64` (static musl +
-QEMU), or `wasm` (Node). Each differential execution is limited to 55 seconds.
-Everything writes under `target/`; no installs or edits to reference source.
-The historical verifier script assumes the qualification checkout and Cargo
-cache already exist. Build-time tools: clang, Python stdlib, cargo/rustc,
-node, qemu-aarch64, aarch64-linux-musl-gcc.
+Each matrix compares all encoded bytes of 24 keypairs and 144 signatures (three messages, two draws
+each). The fn-dsa 0.4.0 verifier reads the Rust-generated public transcript, accepts all signatures
+and rejects wrong contexts/messages. All three matrix targets passed at the checkpoints below.
 
-Observed with rustc 1.100.0 on the upstream Rust milestone: **all three
-platforms** passed for all 24 full key pairs and 144 signatures; fn-dsa 0.4.0
-accepted all 144 and rejected wrong messages/contexts. Public transcript:
-165096 bytes, SHA-256 `f039ab7e87ea3301f280a6168da796fb8aed96c7f402d8f35f2e7606fcbbbcc9`
-(matches the prior qualification); enriched C fixture SHA-256
-`0e2584a4126510556b56fb3add7386a83976f0ac56ea1e0ade142992051714e4`.
+| Rust / C checkpoint | 165,096-byte public transcript SHA-256 | Full fixture SHA-256 |
+|---|---|---|
+| [`upstream-exact` (`9a69e41`) / pristine `10e9c031`](../evidence/upstream-matrix.txt) | `f039ab7e87ea3301f280a6168da796fb8aed96c7f402d8f35f2e7606fcbbbcc9` | `0e2584a4126510556b56fb3add7386a83976f0ac56ea1e0ade142992051714e4` |
+| [Q8 (`afc1b01`) / `4455f97`](../evidence/final-matrix.txt) | `ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce` | `d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946` |
 
-For C512-Q8-v1, C revision `189b11fcfe98db7bd3cddd96e672dc8b6a8d8ac0`
-produces `d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946`
-(full) and `ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce`
-(public). Masters 2,17,21 change. Confirmed on all three Rust targets and by
-the historical verifier; `evidence/final-matrix.txt` records the run against
-C `4455f97` after the certificate-timing changes.
-`tests/vectors/{corrected,upstream}-master02.kat` are the third records of
-the corresponding C fixtures. The import test rejects that old secret key
-but verifies its previously generated public signature. These are byte-level
-regression gates, not worst-case range, leakage or sampler error bounds.
+Use both code **and scripts** at `upstream-exact` for the pristine run: `scripts/oracle.sh` then
+`scripts/matrix.sh target/oracle`. At that tag `src/keygen/testdata/check.sh` checks the 53,808
+concatenated sk||pk bytes (SHA-256
+`02ccc2605a60d439d5373469bcae2353cc51c9c2dea5e893071b6bb6dad580ea`). Filtered C `189b11fc` already
+produced the second row: masters 2, 17 and 21 changed keys. The old master02 signature still verifies;
+the old secret key fails import.
 
-Additional native research tests (each executable bounded to 55 seconds):
+At [`48049f6` / corrected C `98087010`](../evidence/division.txt) the corrected digests still match.
+Host rustc `0ef1bc386` / LLVM 23.1.5 passed 34 default, 36 alloc, 28 no-default, 29 alloc-only, 30
+audit and 34 overflow-check tests. Optional all-feature Clippy with `-D warnings` was **not clean**:
+161 diagnostics on base and patch, none in `rx.rs`. The matrix and verifier check bytes on these
+inputs, not timing or the sampling law.
 
-```sh
-scripts/oracle.sh ../c target/corrected
-RUSTFLAGS='-C overflow-checks=yes' scripts/keys512.sh target/corrected
-scripts/history.sh ../c
-```
+## What the fixtures contain
 
-The first additional corpus uses the public LE256 masters 0..511 and the
-qualification keygen domain (not the repeated-byte schedule). For each
-`kg[32]||sk[1345]||pk[897]`, all key bytes match; see `evidence/keys512.txt`.
-The history script uses public seeds `i||00^31` for i=0..23, ctx `ref`, msg
-`stats` and draw=seed, as in `../c/qual/trace.c`. It builds that C probe in
-`target/history` and adds two observation points in a **temporary copy** of
-the Rust source (never in the real library). It compares raw final-attempt
-traces, not just hashes: sk[1345], 512 LE16 challenges, 1024 centers then
-1024 inverse sigmas (each 12-byte signed Q32.64 little endian), 1024 signed
-LE32 sampled coefficients. The C trace requires a little-endian native host.
+- **`full.kat`:** one 6702-byte row per repeated-byte master `[i;32]`, `i=0..23`. A row is
+  `kg[32] || sk[1345] || pk[897]`, then three groups of
+  `msg[64] || draw[40] || sig[666] || alt_draw[40] || alt_sig[666]`. [Committed vectors](vectors/)
+  include the common master00 row and both versions of master02.
+- **Edges:** two master00 signatures cover empty context/message and a 255-byte context with a
+  137-byte message. Draw 654 yields the nonce for counter 1; `oracle.sh` checks it independently with
+  `hashlib`. The tests reject a 256-byte context and check scratch reuse after the retry. This is one
+  actual retry, not all retry histories.
+- **`keys512.kat`:** all complete keypairs for LE256 masters 0..511 match natively with overflow
+  checking. This is not the repeated-byte master schedule.
+- **`target/history/{c,rust}.bin`:** 24 final-attempt records on a little-endian host (seed
+  `i||00^31`, ctx `ref`, msg `stats`, draw=seed). Each contains sk, 512 LE16 challenges, 1024 centers
+  and 1024 inverse widths (signed LE Q32.64, 12 bytes each), then 1024 signed LE32 samples.
+  `history.sh` instruments only a temporary Rust source copy. All 24,576 leaf observations matched,
+  SHA-256 `6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d`. The separate interval
+  replay **takes the sampled integers as inputs** and recomputes centers and widths.

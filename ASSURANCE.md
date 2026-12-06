@@ -1,116 +1,279 @@
-# Independent Astra review: degree 512, C512-Q8-v1
+# All-key accuracy and the output comparison
 
-**Hold deployment.** For the arithmetic model, the all-key center bound need not be a new key filter. In the exact LDL metric the energy of a residual is the sum of its leaf energies. This also gives a way to bound the integer part of a center, which a fractional-center comparison cannot do.
+Fix a valid C512-Q8-v1 key, the correct modular inputs and any challenge. Compare the Q32.64 model
+with exact ffSampling at the **same preceding integers**, not by running both with the same coins. On
+every path through the 1024 draws using the finite proposal offsets:
 
-| Gate from NUMERICS §5 | Result | Boundary |
-|---|---|---|
-| 1. Reference graph | Exact cyclotomic FFT identities; split/LDL, reciprocal tree, deferred offsets and traversal derived below. Same-history mathematical equivalence to Algorithm 8, not equality of two finite-precision implementations. | Correct modular inputs, exact constants including the analytic sigma correction. |
-| 2. All keys | For each key satisfying Q8, import bounds and NTRU, every challenge and every concrete-supported history in an attempt: center error vector norm < 2^-26 (RMS < 2^-31); max `abs(isigma_fx/isigma_ref - 1)` < 2^-43. G1–G5 follow in the model. | Hand proof + integer/interval inequalities, **not** a theorem about a compiled signer. No admission or retry change. Joint guard decision still reserved. |
-| 3. Composition | Explicit probability transfer to the exact Gaussian-leaf oracle below, for adaptive queries and up to 27 attempts per call, without assuming independent centers or a mean retry count. | Ideal fresh streams, same keys/framing; no concrete UF-CMA bit level or authorized query count. |
-| 4. Code/model | All-input product algebra checked in Lean; normalization, Newton steps and layout argument below. Exact trace replay remains an independent regression. | No formal refinement of the entire Rust program, Keccak/NTT/keygen, compiler or binaries. |
-| 5. Platform | Two signing-frame buffers removed. Native, zero-import WASM and emulated arm64 byte gates pass. Instrumented WASM: 39,920 bytes maximum **observed** linear stack decrement including harness. | No constant-time, guaranteed erasure, worst-case stack or physical-device qualification. |
+- The vector of full center errors has ℓ₂ norm `<2^-26` (RMS `<2^-31`). At every leaf
+  `|i_fx/i_exact − 1| < 2^-43` for inverse standard deviation `i`, including rounding of the global
+  parameter.
+- The fixed center floor has magnitude ≤25,780. All five
+  [range guards](NUMERICS.md#3-range-theorem-for-the-guarded-signer) hold in the model; no additional
+  key filter is needed.
 
-The reference algorithms are 7 and 8 of de Almeida Braga et al., *Toward a Secure Fixed-Point Implementation of the Falcon Signature Scheme*, ePrint 2026/1531 (local PDF SHA-256 `f9bd6b64f3a0f030e8970e999356a93ec3df436c4872371a64d4a88b0410c7dd`).
+These are hand derivations with [checked inequalities](proofs/README.md), not measurements or a
+refinement theorem for Rust. Sections 1–2 are deterministic.
+[Section 3](#3-output-events-under-fresh-ideal-streams) adds randomness to compare returned signatures
+**and failures**, not time or forgery probabilities.
 
-## 1. What the exact graph computes
+## 1. Identifying the exact graph
 
-Write `nu²` for the **average** squared modulus over packed roots: by Parseval it equals coefficient l2 squared. For degree `n=2^k`, slot `j` is evaluation at `exp(i*pi*(4*rev_{k-1}(j)+1)/n)`. These are one representative from each conjugate pair. `embeddings.py` checks the *entire linear operator*, not known answers for some polynomials: for input basis column `b>0` the expected self-adjoint output is `Z^(fb)+Z^(-fb)` at frequency f (`1` for column 0), in `Z[Z]/(Z^512+1)`. It undoes the seven real merge stages, multiplying the difference by the signed `2 cos` reciprocal of RNJ. The missing halves give one common denominator 128. It compares all resulting polynomials exactly with the integral prefix and the sqrt(2) butterfly (`Z^128+Z^-128`). The sign in the defining square root in `graph.py` selects this signed cosine. For the mixed polynomial the two inputs are the first halves of `c+adj(c)` and `-X^256(c-adj(c))`: `X^256=i` at **every** packed root. The final halves therefore give Re and Im with the required sign. Separately, propagation of each stored-table linear column in intervals, plus a scalar roundoff radius per butterfly, gives `<2^-37` absolute error for D and `<2^-31` per mixed component *before* halving, for all bounded coefficients. This second check does not infer algebraic equality from interval overlap.
+The reference is Algorithms 7–8 of
+[de Almeida Braga, Fouque, Lachguel & Prest](https://ddealmei.github.io/assets/pdf/papers/2026-crypto-falcon_fxp.pdf),
+extended paper SHA-256 `f9bd6b64f3a0f030e8970e999356a93ec3df436c4872371a64d4a88b0410c7dd`. Write `ν²`
+for the **average** squared modulus at packed roots, equal by Parseval to the sum of squared
+coefficients.
 
-For parent pair `w,-w`, child root `Y=w²`, split gives `(p(w)+p(-w))/2` and `(p(w)-p(-w))/(2w)`; merge is its inverse. The phase check in `embeddings.py` covers the odd-index quarter turn as well as `c,s` at every level. For positive real root metrics `x,y`, put `m=(x+y)/2`, `h=(x-y)/(x+y)`, `H=2xy/(x+y)`. For child residuals `v0,v1` the parent energy per pair is exactly
+**Embeddings.** At degree `n=2^k`, slot `j` evaluates at `exp(iπ(4 rev_{k−1}(j)+1)/n)`, one root per
+conjugate pair. For the degree-512 input FFT, [embeddings.py](proofs/embeddings.py) checks every
+self-adjoint basis column in `Z[Z]/(Z^512+1)`: at frequency `f`, column `b>0` gives `Z^(fb)+Z^(−fb)`
+and column zero gives 1. Undoing seven real merges multiplies differences by the signed `2 cos`
+reciprocal of RNJ. The missing halves give a common denominator 128. Compare these polynomials exactly
+with the integral prefix and the `√2` butterfly (`Z^128+Z^-128`); the defining square root in
+`graph.py` selects the signed cosine.
 
-    (x|v0+w v1|²+y|v0-w v1|²)/2 = m|v0+w h v1|² + H|v1|².
+For mixed input `c`, transform the first halves of `c+adj(c)` and `−X^256(c−adj(c))`. Since `X^256=i`
+at every packed root, halving gives the real and imaginary parts with their signs. Separately,
+enclosing each stored-table linear column with a roundoff radius per butterfly gives absolute error
+`<2^-37` for the Gram value D and `<2^-31` per mixed component *before halving* for the bounded
+coefficients. Interval overlap is not the algebraic identity check.
 
-In the code, `b1=(x-y) cos(arg w)` (IRNJ stores the absolute cosine, parity supplies its sign); `theta=|1+Y|²`. Exact `e=b1/(theta*m)` includes the k=2 half quotient. Then `m-e*b1=H`. `bt*(1-i MU)=e*(1+Y)=w h` since `MU=-Im(Y)/(1+Re(Y))`. Thus the actual update multiplies by the conditional coefficient, **not** just the stored e. With metrics `q²/x,q²/y`, the arithmetic and harmonic means are `q²/H,q²/m`, and h changes sign. This proves the swap/negate recursion by induction down to the reciprocal leaf. Degree two evaluates at i: the metric is scalar, the two real coefficient draws are independent in the ideal law, real then imaginary as in Algorithm 8.
+**Split and shear.** At parent roots `w,−w`, write `Y=w²`. Split a polynomial into `(p(w)+p(−w))/2`
+and `(p(w)−p(−w))/(2w)`; merge inverts the split. The phase check includes odd-index quarter turns.
+For positive metrics `x,y`, set `m=(x+y)/2`, `H=xy/m`, `h=(x−y)/(x+y)`. Completing the square gives
 
-The top Gram of the basis rows `(g,-f),(G,-F)` has first diagonal D, lower off-diagonal `B=F adj(f)+G adj(g)` and determinant q² at each root by NTRU. Hence the first conditional draw uses `q²/D`, and the left update is the right residual times `B/D`. Splits select even/odd coefficient subsequences. Eight odd-first parity choices give the low 8 index bits *first*; their visit index is the reversal of a counter descending from 255. The base pair differs by 256. Delaying `center(-cF mod q)/q` and `center(cf mod q)/q` to those indices therefore adds exactly the split coefficient of each original target. The odd child returns target minus the chosen integer polynomial. The even child gets this times the multiplier added to its target; subtracting the identical update on return and merging gives the original target minus the merged integer polynomial. Induction proves the same conditional centers for the same preceding integers, independently of message size and sampling probabilities. The integer part removed from the original Falcon target translates the sample by the same integer polynomial (Algorithm 7/Lemma 9). None of these exact identities permits rearranging rounded operations. The exact leaf standard deviation is the analytic global sigma divided by the square root of the leaf metric; Fable's replay instead **defines** the global inverse by its Q64 word.
+    (x|v0+w v1|² + y|v0−w v1|²)/2 = m|v0+w h v1|² + H|v1|².
 
-## 2. Uniform rounding and guard argument (`uniform.py`)
+The code forms `b1=(x−y) cos(arg w)` (IRNJ magnitude, parity sign), `θ=|1+Y|²`, `e=b1/(θ m)` including
+the `k=2` half quotient. Then `m−e*b1=H`. The **actual multiplier** is `bt*(1−i MU)=e*(1+Y)=w h`,
+since `MU=−Im(Y)/(1+Re(Y))`; it is not the stored real quotient `e`. Replacing `x,y` by `q²/x,q²/y`
+exchanges the means for `q²/H,q²/m` and negates `h`. This proves the swap/negate recursion down to the
+reciprocal leaf. Degree two evaluates at `i`, drawing real then imaginary with independent ideal draws
+at the scalar metric.
 
-Inputs are the mathematical implications of `CONTRACT.md`: `q/16 <= D <= 16q`, `|B|<=24D`, `|F|,|G|<=3500` at each root, and the averages of D and q²/D are <=16822. These follow from the outward Q24/Q8 component bounds, Cauchy–Schwarz, the primal norm and the certified sum of reciprocal upper bounds. Decoding also enforces small coefficients and checks NTRU. Arithmetic and harmonic means are monotone, homogeneous, with `H<=m`. Therefore every exact scalar subtree metric is in `[q/16,16q]`; replacing every branch by the harmonic (arithmetic) branch lower (upper) bounds any exact leaf. Iterated harmonic/arithmetic means give the global harmonic/arithmetic means. Thus `[q²/16822,16822]` contains every leaf, including its symplectic partner. This last lower bound is for leaves, **not** every divisor.
+**Targets and order.** The basis rows `(g,−f),(G,−F)` give first Gram diagonal `D=|f|²+|g|²`, lower
+off-diagonal `B=F adj(f)+G adj(g)`, and determinant `q²` by NTRU. The right metric is `q²/D`; its
+residual updates the left target through `B/D`. Splits select even/odd coefficient subsequences. Eight
+odd-first choices select the low eight index bits first, reversing a counter descending from 255;
+base-pair indices differ by 256. Adding `center(−cF mod q)/q` and `center(cf mod q)/q` at those
+indices supplies precisely the deferred coefficients.
 
-**Key-only recursion.** Start with relative error `rho=2^-37/(q/16)`. At each depth work first relative to the *represented* x,y in `[767,196626]`, checking the bootstrap from rho. In the notation of the script, `a=2 sup IRNJ_exact`, `t=inf theta_exact`, `tf=theta_fx`. In units of m the `b1` error is at most `v=2|IRNJ_fx-IRNJ_exact|+u/(2*767)`. In units of `theta*m` the divisor error is at most `s=(|tf-theta|+(tf+1)u/(2*767))/t`: the mean floors by at most half an ulp and the product rounds. Thus `|e|<=a/t=b` and the input quotient perturbation is at most `(v/t+b*s)/(1-s)`. Apply the primitive error to this quotient, giving `de` in the script. At degree two division is before the half: its additive error after halving is at most `(6|quotient/2|+2.5)u`, covered by the same bound. The Schur complement error in units of m is at most `u/767+de*(a+v)+b*v`. Convert to relative error with `m/H=(x/y+1)^2/(4*x/y)<65`. Simultaneous multiplicative bounds propagate through positive homogeneous mean maps, so `rho'=(1+rho)(1+rel)-1` suffices for both signs.
+The odd child returns target minus chosen polynomial. Add its update to the even target, then subtract
+the same update before merging: the parent returns original target minus merged integer polynomial.
+Induction gives the reference conditional centers; removing an integer part from the original target
+translates the sample by the same polynomial (Algorithm 7/Lemma 9). The exact leaf width is global
+analytic sigma divided by the square root of the metric. These identities do not license reassociation
+of rounded operations.
 
-For the conditional multiplier, `(de*tf+b*|tf-theta|)/2+3u/4` bounds the error in bt. Use modulus `sqrt(1+MU_fx²)` and include the MU constant error on exact bt. Relative parent perturbations at most rho additionally perturb `(x-y)/(x+y)` by at most `2rho/(1-rho)`. This bounds the complex difference `dl[k]` at every slot, not just a difference of magnitudes. Eight levels, reciprocal leaf, sqrt and rescaling give `<2^-43` relative inverse-sigma error. The analytic inverse differs from the stored constant by at most half an ulp (`c/qual/parameters.py`, Machin/atan, log series and isqrt); **this term is included**. Computed leaf values satisfy the actual integer guards. At the top the ratio error before reciprocal rounding is at most `(|delta B|+24|delta D|)/767`; for `1/D` the normalized numerator loses no bits. The final `dg` includes reciprocal error times `sup |B_fx|`. The RMS error of multiplying a residual by this effective multiplier includes `rtop`: the initial reciprocal-product rounding in both components times `sup |B_fx|`, plus at most `sqrt(1²+1.5²)u` for the three-product complex multiply. G3 follows from the same FFT bounds, not from already assuming G3.
+## 2. Uniform rounding and guard reachability
 
-**History.** Consider first a virtual walk with no center guard and unbounded integer sample slots. It needs no Gaussian probability assumption: at each coordinate choose *any* of `floor(center)-18 ... floor(center)+19`. The returned fixed residual is within 19 per coordinate at a leaf. A written sample slot is not read again during the walk. The ordinary coarse range argument of NUMERICS §3.4 uses this residual bound, not an upper bound on the integer store, for the FFT operations. The coarse center bound suffices for the i32 computations. This extension avoids assuming the i16 conclusion to prove itself.
+**Inputs.** Each rounded Q24 sine/cosine contributes at most half a unit of table error. For 512
+signed bytes the component sum error is ≤`512*128/2=32768` Q24 units. The
+[certificate](src/certificate.rs) rounds magnitude endpoints outward to Q8 before squaring. At every
+root its tests imply `q/16 ≤ D ≤ 16q`, `|F|,|G| ≤ 3500` and `|B| ≤ 24D` by Cauchy–Schwarz at the same
+embedding: `|B|² ≤ D(|F|²+|G|²) ≤ 576 D²`. The primal norm and sum of reciprocal ceilings bound the
+averages of D and `q²/D` by 16822. Import also checks small coefficients and NTRU; `q=12289`.
 
-We reviewed §4's same-history error recursion. Split and merge are isometries from the parent norm to the direct sum of the two child norms. For target norm T each split child has error at most `T*u+2u`: the twiddle complex error is <=u, and products and halves cost <=u per real coordinate. The extra product error with *effective* multiplier `L_fx=bt_fx(1-i MU_fx)` is <=`(|bt_fx|+1)u/sqrt(2)<2u`; merge costs `sqrt(2)u+u*nu(v1_fx)`. These norms do not acquire a spurious factor sqrt(n) at each depth. Triangle inequalities on fixed residuals give `n[k]`, then on targets give T<500000 in the script. These bounds include intermediate sums/products separately under §3's headroom estimates (e.g. the factor MU before multiplying by bt).
+Both means are monotone and homogeneous, and `H≤m`. All exact subtree metrics stay in `[q/16,16q]`.
+Iterating only harmonic (only arithmetic) branches lower-bounds (upper-bounds) every leaf by the
+global corresponding mean. Thus `[q²/16822,16822]` contains every leaf including its reciprocal
+partner, **not every divisor**.
 
-Let E denote incoming target error excluding deferred offsets. For fixed sampled integers, write the vector of leaf center errors as a linear map of E plus local errors bounded by B in l2. Write residual error as **E plus** a vector of norm <=r. A leaf has `A=1`, `B=r=sqrt(2)*6144*|IQ-1/q|`; multiplying that constant by an integer is exact. With a uniform split allowance s, each odd descendant adds <=`A*s+B`. The even descendant adds <=`A*(2s+r+n[k-1]*dl[k]+2u)+B` (use exact `|L|<=1` on input error and fixed odd residual on multiplier error). Combine in quadrature. The exact linear map on the two incoming split errors has norm <=A times the norm of the shear with entries `[1,0;1,1]`, i.e. `(1+sqrt(5))/2`. Independently, the **linear part alone** preserves weighted metric energy: hold z constant in the split identity of §1 and recurse. Its unweighted norm is <=`sqrt(16q/(q²/16822))<5` for either subtree. This cap does not reduce B. On merging, the actual delta is added then subtracted exactly; update errors cancel. Thus the new r is at most `sqrt(2)*(s+r)` plus merge error. Fable's use of this cancellation is sound; simply adding the two target errors on the way back would miss it.
+### Key-only roundoff
 
-The right root has E=0. At the left root `nu(E)<=24*r+dg*n[9]+rtop`. This already yields center l2 < 2^-19, so **each exact leaf innovation** (exact conditional center minus the same chosen integer) has absolute value <20. By §1, each half-tree has exact residual energy at most `20²*512*16822`. Write K for its square root. In particular the right residual has norm <=`K sqrt(16q)/q`, and its contribution to the left target has norm at most
+[uniform.py](proofs/uniform.py) starts with relative metric error `ρ=2^-37/(q/16)`, `u=2^-64`. At each
+depth first work relative to the **represented** `x,y`, checking from `ρ` that both lie in
+`[767,196626]`. Set `a=2 sup IRNJ_exact`, `t=inf θ_exact`, `tf=θ_fx`, `b=a/t`. In units of `m` the
+`b1` error is at most `v`; in units of `θm` the divisor error is at most `s`:
 
-    K * sup |B|/(q sqrt(D)) <= K * 3500 sqrt(2)/q.
+    v = 2|IRNJ_fx − IRNJ_exact| + u/(2·767)
+    s = (|tf−θ| + (tf+1)u/(2·767))/t.
 
-This uses the right **q²/D** energy and the certificate on F,G at the *same embedding*. The left residual has norm <=`K sqrt(16/q)`. Each coefficient of either integer sample is therefore at most `1/2+max(right_norm, update_norm+left_norm)` in magnitude. Adding 20 covers the fixed floor at sampling. The resulting integer upper bound is 25,780, below 32,747. Hence the virtual execution agrees with the guarded execution by induction. Using `right_norm+r` in place of `n[9]` at the top tightens the center result to l2 < 2^-26, RMS < 2^-31. This covers all prefixes since they can be extended in the virtual walk. It does **not** bound arbitrary previous integers from an unbounded ideal Gaussian. No new keygen-time predicate is required. Hypothetical guard-state behavior remains unchanged and is not declared normative for C.
+The mean floors by at most half an ulp; the product rounds. The exact quotient magnitude is ≤`b`;
+operand perturbation costs `δ=(v/t+b*s)/(1−s)`. Add the
+[division error](#4-primitives-and-correspondence), giving `de=δ+(6(b+δ)+4)u`. When division precedes
+the half at `k=2`, the additive cost after halving is at most `(6|quotient/2|+2.5)u`, covered here.
 
-## 3. What probability transfer follows (`composition.py`)
+The Schur complement error in units of `m` is ≤`u/767+de*(a+v)+b*v`. Convert to relative error using
+`m/H=(x/y+1)²/(4x/y)<65`. With `rel` bounding errors of both means, homogeneity propagates both signs
+via `ρ'=(1+ρ)(1+rel)−1`.
 
-Let P be the concrete **output integer** law of one leaf with fresh uniform proposal/comparison bytes; neither bytes consumed nor time is exposed. With A2, a rejection leaves an independent suffix even at a stopping time. The 79-bit CDT differences telescope, the sign bit halves both weights, and equality of all eight comparison bytes rejects, so the common normalization in §2 of NUMERICS is correct. The order-255 intermediate M is supported on the same 38 possible offsets, replacing the cut tail weights *inside* that support. Q is the discrete Gaussian on all integers at the computed center and inverse sigma. I reviewed the steps from S4 to S6 as follows:
+For the conditional multiplier, bound error in `bt` by `(de*tf+b*|tf−θ|)/2+3u/4`. Multiply by
+`sqrt(1+MU_fx²)` and include the MU constant error on exact `bt`. The parent perturbation of `h` adds
+at most `2ρ/(1−ρ)`. The resulting `dl[k]` bounds the **complex difference** at every slot. Eight
+levels, reciprocal leaf, sqrt and rescaling give computed leaves inside the guards and relative
+inverse-sigma error `<2^-43`. This includes the global inverse's half-ulp error from the
+[analytic parameter check](evidence/astra-parameters.txt) (Machin/atan, log series and isqrt).
 
-* For uncapped shifts, exponent error from reduction is bounded by the argument error and `si*|LOG2-ln 2|`. Horner truncation contributes a geometrically bounded absolute error; divide by `exp(-ximax)` for the relative term. The final scaled high product, subtract-one and flooring of the shift lose <=4 threshold units. For `si>=64`, T is 0 or 1, and the ideal scaled weight is below two threshold units. This is an **absolute** tail allowance, not a 63-bit relative accuracy claim.
-* Fix rounded ccs as the common ideal weight scale; its rounding cancels in normalization. S6 bounds the sum of absolute unnormalized tail differences divided by a lower bound on real weight (z=0,1 suffice). This bounds TV after normalization. For the bulk, condition the ideal Gaussian on the 38-point support. If the relative weight perturbation is V (zero on the replaced tail), `E V²<=s2` by the bucket extrema and `(x+y)²<=2(x²+y²)`. Thus `|E V|<=sqrt(s2)` and after normalization the centered density perturbation has variance <=`s2/(1-sqrt(s2))²`. Taylor's bound for `(1+t)^alpha` uses the tabulated maximum t; take the `(alpha-1)`th root by concavity. Removing the support conditioning costs a factor <=`1/(1-tau)` in multiplicative Rényi divergence. This uses the **second** moment, not a worst-case relative error in the far tail.
-* `samplerz.py` now fails unless the chosen cut in **every** bucket gives `TV(P,M)<2^-110` and `R255(M||Q)-1<2^-81`. Its Decimal spot check is not an exact real-law proof: it now compares `R-1`, not `log R`, to the `R-1` bound. An unsuccessful no-cut bound at large i is not nonexistence of a divergence (P has finite support, Q is strictly positive).
+At the top the ratio perturbation before reciprocal rounding is ≤`(|δB|+24|δD|)/767`; normalizing the
+numerator 1 loses no bits. The effective ratio error `dg` adds reciprocal error times `sup |B_fx|`.
+Product roundoff `rtop` includes half an ulp in each component times `sup |B_fx|` and at most
+`sqrt(1²+1.5²)u` for the complex multiply. These FFT bounds imply G3 without assuming it.
 
-Define `R_a(P||Q)=(sum P^a Q^(1-a))^(1/(a-1))`. To compare to S, the **exact** discrete Gaussian at the same history, use Cauchy–Schwarz under Q on `(M/Q)^127 (Q/S)^126`. This gives
+### History-dependent roundoff
 
-    log R127(M||S) <= (253/252) log R254(M||Q) + log R253(Q||S).
+Start with a **virtual walk** with no center guard and unbounded integer sample slots. At each
+coordinate allow *every* offset `−18..19` from the fixed center floor. Each leaf residual coordinate
+has magnitude ≤19;
+the written slot is not read again during the walk. The
+[coarse range recursion](NUMERICS.md#3-range-theorem-for-the-guarded-signer) uses the residual, not
+the i16 store; its center bound suffices for i32 arithmetic. This avoids assuming the conclusion about
+storage.
 
-The first log is <2^-81 by monotonicity and `log(1+x)<=x`. For the second, put `X=z-c` about the computed center, `d=c-c_exact`, and i,j the computed, exact inverse sigmas. The unnormalized log density ratio is `v X² + j² d X + const`, with `v=(j²-i²)/2`, `|v|<2 ds`, `ds=2^-43`. Let `F(s)=log sum q(z)^(1+s) p(z)^(-s)` for the unnormalized Gaussian weights q,p of Q,S. For `-1<=s<=252` its tilted distribution has precision `i²-2sv` in `[1/4,1]` and center within 1 of c; this uses `|d|<2^-26` and j<1. The absolutely convergent Gaussian sums can be differentiated twice on this compact interval: F'' is the variance of the log weight ratio. In annulus `[k,k+1)` about the tilted center there are at most two integers, each with `|X|<k+2` and weight <=`exp(-k²/8)`. Nearest-integer mass lower bounds the normalizer by 1/2. Summing through 31 and bounding the rest geometrically gives `E X²<160`, `E X⁴<3200`. Hence
+Split and merge are isometries to/from the direct sum of child norms. For target norm `T`, each split
+child has error at most `s=T*u+2u`: twiddle error ≤`u`, products and halves cost ≤`u` per real
+coordinate. With `L_fx=bt_fx(1−i MU_fx)` the extra product error `mₑ≤(|bt_fx|+1)u/√2<2u`; merge costs
+`m′=√2 u+u ν(v1_fx)`. The triangle recursion for fixed residuals gives bounds `n[k]`, then for targets
+`T<500000`, with headroom for intermediate products before cancellation.
 
-    F'' <= 2*160*d² + 8*3200*ds².
-    log R253(Q||S) = (F(252)-F(0))/252 - (F(0)-F(-1))
-                  <= (253/2) sup F''.
+For incoming target error `E` excluding offsets, bound leaf-center error norm by `A ν(E)+Bₑ`. Write
+returned residual error as **E plus** a vector of norm ≤`r`. Initially `A=1`, `Bₑ=r=√2·6144·|IQ−1/q|`;
+multiplying this constant by an integer is exact. With a uniform split allowance `s`, one level gives:
 
-This explicit curvature bound requires no hidden smoothing constant. It is not a Rényi triangle inequality (there is none of the needed form).
+    κ = 2s + r + n[k−1] dl[k] + 2u
+    Bₑ′ = sqrt((A s+Bₑ)² + (A κ+Bₑ)²)
+    A′ ≤ min(5, A(1+√5)/2)
+    r′ ≤ √2 (s+r) + m′.
 
-**Adaptive composition.** Fix any admitted generated key, any adaptive message selection independent of the private draws except for returned outputs, at most Qs calls. Use fresh independent attempt streams, the same challenge/nonce law and the same deterministic final acceptance/codec on both sides, with an explicit failure symbol after 27 attempts. Include padded stopped steps if necessary. At each prefix normalize `M(z)^127 S(z)^(-126)` to a probability kernel. Its paths are supported on the *concrete finite offsets*, even when the comparison S could return other integers. The global 127th moment is the expectation under these normalized kernels of the product of their local normalization factors. Thus it suffices to bound the **pathwise sum** of local log R's, not the sum of independent, empirically estimated RMS values. Across one attempt `sum d² < 2^-52` on all such paths. There are at most 1024 scalar outputs per attempt, not 1024 proposals; TV from replacing P by M is at most the sum of the local TV bounds. Postprocessing to signatures (including retries) cannot increase divergence or TV. For any event E on the resulting transcript, Hölder gives the following, with `p` its probability under S:
+The odd child adds at most `A s+Bₑ`, the even child `A κ+Bₑ`: use exact `|L|≤1` on input error and
+fixed odd residual on multiplier error. The shear `[1,0;1,1]` has norm `(1+√5)/2`. With integers held
+fixed the **linear part alone** preserves weighted energy by §1, capping its unweighted norm by
+`sqrt(16q/(q²/16822))<5`. This does not cap `Bₑ`. Subtracting back the *identical represented update*
+explains the absence of its error in `r′`.
 
-    Pr_concrete(E) <= 27648 Qs * 2^-110 + (exp(Qs * 2^-31) * p)^(126/127).
+### From energy to the integer store
 
-Use the trivial bound 1 when this is larger. This is an event inequality, **not** a count of signatures that is safe. For instance the additive term alone is about 2^-95 per query as a bound, not a 128-bit guarantee. It covers errors on rejected attempts and adaptive salts through the common transcript, not side channels. It makes no claim that leaves on one history are independent Gaussians.
+The right root has `E=0`; at the left root `ν(E)≤24r+dg*n[9]+rtop`. Combining both halves already
+gives center ℓ₂ `<2^-19`. Each **exact** innovation (conditional center minus the same integer) thus
+has magnitude <20. By §1 each half-tree has energy at most `K²=20²·512·16822`. The right residual norm
+is ≤`K sqrt(16q)/q` and its contribution to the left target is at most
 
-**Which exact signer?** First p above is for ideal ffSampling with the profile's actual modular reconstruction and retry/postprocessing, extended to arbitrary integers by modular arithmetic, not i16 wrapping. On M paths the integer storage bound permits this comparison. One can instead use `p_true + 27 Qs * 2^-958` for p, where the exact profile comparator uses unmapped integer signature coordinates and the *same* norm, infinity, encoding and nonce/retry rules. Here is why. True `s=(tfrac-z) basis` is integral with `s0+s1*h=c mod q`. Its second coordinate is exactly the integer in C `sign_core.c` step 5 before the q' reduction (`3q=1 mod q'`). Thus there is no alias if both coordinates' coefficients have magnitude <6144. Write `s=A e` where e are the 1024 exact leaf residuals. The energy identity, including top LDL, gives `A^T A=diag(leaf metrics)` for **all** real e (invert the triangular updates and merges). Consequently for every row of A, `sum Aji² sigma_i² = sigma_global²`. For an exact conditional leaf with deviation parameter `sigma_i>1` and any center, completing the square bounds its centered MGF at t by `K exp(t² sigma_i²/2)`. By Poisson summation on Z the normalizer at every shift, divided by `sqrt(2*pi)*sigma_i`, differs from 1 by <=`x=2 exp(-18)/(1-exp(-18))` (pi>3); `K=(1+x)/(1-x)`. Iterating conditional MGFs gives a factor `K^1024<2` for a row of A, independently of target. A two-sided Chernoff bound and union over 1024 rows give `<2^-958` per attempt at 6144, using `sigma_global<166`. This reasoning is for **ideal** outputs, not a deterministic assertion that modular lifts never differ. A comparator with Algorithm 7's different retry schedule or acceptance tests would need a further game hop.
+    K sup |B|/(q sqrt(D)) ≤ K·3500 sqrt(2)/q.
 
-Nothing establishes a hardness assumption for the filtered key distribution, a bound on p in a concrete security game, or the private-XOF/PRF hops simulating fresh independent streams. Repeated deterministic inputs need replay/cache semantics; a fixed public draw is not that simulation. There is no transfer of this bound to timing traces, raw XOF streams or two implementations sharing a live secret.
+This uses right `q²/D` energy and the bound on F,G at the **same embedding**. Left residual norm is
+≤`K sqrt(16/q)`. Each integer coefficient is bounded by `1/2+max(right_norm, update_norm+left_norm)`;
+adding 20 covers the fixed floor. The result ≤25,780 is below the guard 32,747. By induction the
+guarded walk agrees with the virtual walk. Replace `n[9]` at the top by `right_norm+r` to obtain ℓ₂
+`<2^-26`. Every prefix extends to such a path; no deterministic bound on arbitrary integers of an
+unbounded ideal Gaussian follows.
 
-## 4. Scalar assumptions and correspondence
+## 3. Output events under fresh ideal streams
 
-`Product.lean` expands `(ah*U+al)*(bh*U+bl)` over integers (`U=2^64`), adds U/2 and divides by U; reducing the integral product by any multiple of `2^32` leaves the result modulo `2^96` unchanged. The words of Rx give precisely this floor/fraction split even when negative. The fractional product plus half fits u128; the combined terms fit i128 (integral product <=2^62 in magnitude, and two cross terms each <=2^95). Add, subtract and sign negation then narrowing implement the corresponding modular integers. Right shift of the signed scaled word floors; low-96 left shift agrees with multiplication modulo `2^96`. A check of the *narrowed* result of an i128 left shift alone was insufficient for audit mode: it could already have discarded high bits. `046899b` checks reversibility before `fit`, with a regression where the old intermediate was zero. This does not change arithmetic on any normal execution.
+Fix a generated admitted key. At a leaf let P be the concrete **integer output** law, M the supported
+order-255 midpoint law and Q the Gaussian on all integers at the computed parameters
+([single-leaf proof](NUMERICS.md#2-the-concrete-integer-sampler)). Let S use exact same-history
+parameters. Use natural logs and multiplicative Rényi divergence
+`R_a(P||Q)=(Σ P^a Q^(1−a))^(1/(a−1))`.
 
-**Division.** For positive b>=1 the integer leading-word bit length r places floored b' in `[1/2,1)`, so the second shift is zero. For 0<b<1, r=0 and clz of the nonzero fraction scales both operands exactly. In the first case the two absolute normalization errors are <u in normalized units; hence quotient perturbation <=`2(1+|a/b|)u`. Normalized a has magnitude <`2^30+1` in the stated input domain, so there is headroom before the final product. The reciprocal polynomial residual is at most 1/17 before rounding (quadratic extrema at endpoints and 3/4), <0.06 after. Write `e=1-b'x`. The ideal next residual is e². Rounding `b'x` and the correction product adds <=`(b'|x|+b')u/2 <= (2+|e|)u/2`. `primitives.py` bounds five iterations, then the rounding of the normalized numerator times x; total absolute error `<(6|a/b|+4)u`. Every iterate stays between 0 and 2.12 and no reduced high limb is needed to represent a large hidden Newton intermediate. This is not a universal bound of a few thousand ulps on absolute output error.
+**One prefix.** Cauchy–Schwarz under Q on `(M/Q)^127 (Q/S)^126` gives
 
-**Square root.** For `6327<a<16823` set `b=floor_Q(a/4096)`, `e=1-b*x²`. The stored seed gives `|e|<0.69`. Ideal `g=x(3-bx²)/2` has residual `(3+e)e²/4` and `0<g<=1/sqrt(b)<.81`. With `0<x<1`, rounding x², its product by b, halving and the final product perturb g by at most `(b/4+1/4+1/2+1/2)u<3u`. The lower bound on g² from the ideal residual (<1/2) keeps g>3u. Thus the fractional extraction never loses an integer bit. The script iterates the squared-residual inequality with perturbation `3bu(2*.81+3u)` eight times: `|e|<33u`. Divide by `sqrt(b)(1+sqrt(b)x)>2` for inverse-root error. Flooring b costs <u by the derivative on b>1.5. The final `xf>>6` costs <a*u in the returned sqrt, not a single ulp; including the final round gives `<32768u` absolute.
+    log R127(M||S) ≤ (253/252) log R254(M||Q) + log R253(Q||S).
 
-**How far the models reach.** Both primitive iteration counts, constants, operation order, extension and shifts can be matched directly from `src/rx.rs` to `fxmodel.py` under these range lemmas. `graph.Dual`'s multiplication now has a proved algebraic link; its quotient headroom check now uses the represented operands, not a different interval quotient. For the sampler, each 24-bit subtraction followed by high-bit extraction propagates the strict-less-than borrow; the top operands and borrow have signed difference in `[-2^31,2^31-1]`. The manual `mulhi` splits a,b at 32 bits and propagates the middle carry; its largest partial sum `ad` fits u64, and the four returned terms sum to the unsigned high half. Lazy byte-lexicographic comparison has the claimed law even though the next proposal starts at the *current* cursor. These are source-level arguments under Rust fixed-width semantics. Key-only FFT tables are read from source, not fitted to data. In Rust's in-place split, each pair is consumed before overwriting its first slot and compaction reads `2*i` ahead of `i`. The recursive `here/child` regions save the unused metric and L in the parent's upper half; after the first return, copy them to the child's scratch before overwriting that saved region with the odd residual. Delta remains live in the parent across the second call. This is the alias-free counterpart of `Walk.tree`'s separate lists. `noout` only elides the unused inverse update/merge; the right root uses implicit zero target and both walks reset the index counter. No formal compiler/extraction proof, comprehensive machine-checked loop simulation, SHAKE/NTT refinement or proof of memory behavior on real targets was obtained. Primitive lemmas and 24,576 exact comparisons are not such a theorem.
+By monotonicity and `log(1+x)≤x` the first log is `<2^-81`. For the second put `X=z−c` about the
+computed center, `d=c−c_exact`, `i,j` the computed and exact inverse widths, `ds=2^-43`. The
+unnormalized log weight ratio is `v X²+j²dX+const`, `v=(j²−i²)/2`, `|v|<2ds`. For unnormalized weights
+`q₀,p₀` of Q,S define `F(t)=log Σ q₀^(1+t) p₀^(−t)`. On `−1≤t≤252` the tilt has precision `i²−2tv` in
+`[1/4,1]` and center within 1 of `c` (`|d|<2^-26`, `j<1`).
 
-## 5. Implementation evidence and remaining decisions
+Absolute convergence permits differentiating twice: `F″` is the variance of the log weight ratio. In
+annulus `[k,k+1)` about the tilted center there are at most two integers with `|X|<k+2` and weight
+≤`exp(−k²/8)`. Nearest-integer mass lower-bounds the normalizer by 1/2.
+[composition.py](proofs/composition.py) sums through 31 and bounds the rest geometrically, giving
+`E X²<160`, `E X⁴<3200`. Hence
 
-The norm check now consumes the per-attempt challenge and reuses the NTT work buffer. A retry regenerates the challenge before use. This removes two 512-word signing temporaries, not the caller's responsibility for inputs. The formerly separate 2,064-byte WASM `acceptable` frame disappears; verification's own frame grows from 3,216 to 4,240 bytes. In this build the sign wrapper's frame is still 33,232, keygen's 24,800 and `try_sign_with`'s 48. Frame sizes are **not additive worst-case bounds** without call-path and recursion analysis. The post-link watermark counts every explicit write to the WASM stack pointer in an instrumented copy of the exact matrix module; it includes the test harness and excludes virtual registers, VM call frames and stack touched without moving that pointer. A 1 MiB configured stack passed, not a 39,920-byte production stack certification.
+    F″ ≤ 320 d² + 25600 ds²
+    log R253(Q||S) = (F(252)−F(0))/252 − (F(0)−F(−1)) ≤ (253/2) sup F″.
 
-At the reviewed checkpoint `SignScratch`/`KeygenScratch` wiped their fields on normal return and Drop, and SHAKE cleared its state on restart/drop. For the current backend and volatile wipe contract see the [README](README.md#interface-and-deterministic-contract). The public KAT now verifies complete bytes on scratch reuse after an actual retry. In this WASM build `SignScratch::wipe` contains 23 `memory.fill` instructions. Safe-Rust `black_box` is best effort, not an erasure contract; temporary compiler copies, ABI spill slots, panic/abort/trap paths and caller storage remain. Fixed Newton loops do not imply fixed timing: leading-zero normalization, widened multiplies and shifts can lower differently per backend; CDT magnitude loops have fixed indices but the lazy comparison and proposal rejection consume a variable number of secret-dependent bytes. Key admission, encoding and retries branch. The event proof omits these observables. No emulation timing was used as leakage evidence.
+**Adaptive calls.** Allow at most `Qs` calls, messages chosen using prior outputs but otherwise
+independently of private draws. Both signers use fresh independent attempt streams, the same
+nonce/challenge law and the same final acceptance/codec, including failure after 27 attempts. Pad
+stopped steps. At each prefix normalize `M^127 S^(−126)` to a kernel. The global moment is the
+expectation, under those kernels, of the product of their local normalization factors. Only *finite
+offsets* occur on those paths, so the pathwise sum `Σ d² < 2^-52` per attempt applies. No independence
+of centers or mean retry estimate is needed.
 
-**Decision requests:** retain deployment hold. No new filter or stream consumption is proposed. Review the energy/roundoff/composition arguments and the exact-oracle security and key/XOF assumptions independently before citing them in a profile. Guard divergence off the model's reachable domain is still an owner/C-workstream policy choice; no change here to guard transitions, counters or encodings. Require per-toolchain call-path stack bounds/budgets (including interrupts and abort policy), review emitted helpers/secret-dependent branches and erasure requirements, and separate physical arm64/S3 timing, stack and leakage qualification if authorized. No board, Lace, operator keys or remote publication used.
+Count at most 1024 scalar outputs per attempt, not 1024 proposals. Summing local TV bounds costs at
+most `27648 Qs · 2^-110` for P to M. The moment bound for M to S costs `log R127 < Qs · 2^-31`.
+Postprocessing these stopped histories yields the returned bytes or failure. For transcript event `E`
+with exact-comparator probability `p`,
+Hölder gives
 
-### Reproduction (public data only)
+    Pr_concrete(E) ≤ 27648 Qs · 2^-110 + (exp(Qs · 2^-31) p)^(126/127).
 
-Branch `assurance`, off `7ee51c2`. Implementation `046899b`; embeddings, Newton and uniform proof checkpoint `a056a47`; composition and model corrections `152e3b4`; WASM probe and oracle flags `8a09a3e`. Corrected C read-only HEAD `98087010b554d01c139bb5e9d0be25b838a3ff48` (upstream pin `10e9c031bce4705965305bb7e5923f8cd8e286e5`). No new dependencies. From this worktree:
+Take the minimum with 1. This is a one-way comparison; even the additive allowance is about `2^-95`
+per call. It does not estimate `p` or authorize a number of signing queries.
 
-```sh
-C=/home/devops/Projects/falcon/c
-timeout 55 cargo test --frozen --release
-timeout 55 cargo test --frozen --release --features audit
-RUSTFLAGS='-C overflow-checks=yes' timeout 55 cargo test --frozen --release
-timeout 60 scripts/oracle.sh "$C" target/corrected
-timeout 160 scripts/matrix.sh target/corrected
-RUSTFLAGS='-C overflow-checks=yes' timeout 90 scripts/keys512.sh target/corrected
-timeout 60 scripts/history.sh "$C"
-timeout 200 proofs/run.sh   # each individual research step limited to 55 seconds
-PYTHONDONTWRITEBYTECODE=1 timeout 15 python3 "$C/qual/parameters.py"
-timeout 55 scripts/frames.sh
-timeout 80 scripts/wasm-watermark.sh
-```
+**Which exact comparator?** Initially `p` uses exact ffSampling with the profile's modular
+reconstruction extended to arbitrary integers, not i16 wrapping. On M paths the store bound justifies
+that comparison. For true integer coordinates substitute `p_true + 27 Qs · 2^-958` for `p`, keeping
+the same nonce, norm, infinity, encoding and retry rules. To see the cost:
 
-`evidence/astra-*.txt` contains results. Native release 19 unit + 4 public KAT + 2 range suites; audit 16+4+2 (wrap-only tests excluded); overflow-checks 19+4+2, all passed. Three target KATs matched 24 full keypairs and 144 signatures plus empty/255-byte context edge cases. Public SHA-256 `ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce`; historical verifier 144 accepted and rejected wrong context/message. Corrected 512-key corpus matched. Trace SHA-256 `6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d`; 24,576 centers, inverse sigmas and sampled integers agreed. Lean accepted both integer lemmas. Replay and per-key runs on the distinct (overlapping) 512/24/24 corpora were successful. The all-key proof and composition **do not use these test statistics**.
+1. The true pair `s=(tfrac−z) basis` is integral with `s0+s1*h=c mod q`. Step 5's reconstruction gives
+   the second coordinate **modulo** `q'=18433` since `3q ≡ 1 mod q′`. If all true coefficients have
+   magnitude <6144 the lifts agree.
+2. Write `s=Ae` in terms of the exact 1024 leaf innovations. Inverting the triangular updates and
+   merges gives `AᵀA=diag(leaf metrics)` for all real `e`, including the top LDL. Since A is square
+   and nonsingular, each row satisfies `Σ Aji² sigma_i² = sigma_global²`.
+3. For each conditional leaf with `sigma_i>1`, complete the square about its parameter center. The
+   centered MGF at `t` is at most `K exp(t² sigma_i²/2)`. Poisson summation on Z bounds the normalizer
+   at every shift, divided by `sqrt(2π)*sigma_i`, within `x=2 exp(−18)/(1−exp(−18))` of 1 (`π>3`);
+   `K=(1+x)/(1−x)`. Iterate conditional MGFs: `K^1024<2`. Two-sided Chernoff at 6144 and a union over
+   1024 rows give `<2^-958` per exact attempt using `sigma_global<166`.
 
-Review corrections beyond the new proofs: the old two-decimal formatter could round a claimed upper exponent **down** (e.g. corpus RMS -36.89 instead of -36.88); the integer exponent comparison now rounds outward. The old general right-leaf range used `q² // 512 = 294960` as an upper bound although the exact quotient is `294960 + 1/512`. The new ceiling and checked FFT rounding allowance leave ample range margin. The failed no-cut policy was a bound limitation, not an infinite Rényi divergence. The per-key numbers in NUMERICS §4 remain comparisons with the stored global sigma, and no per-key survey was promoted to an all-key proof.
+This is an alias *probability*, not equality of unrestricted integer intermediates. Other acceptance
+rules or Algorithm 7's retry schedule need another comparison. Filtered-key hardness and concrete
+private-XOF/PRF hops are open. Repeats with deterministic draws are not fresh calls;
+[the work experiment](ISOCHRONOUS.md#experiment) specifies replay semantics separately.
+
+## 4. Primitives and correspondence
+
+**Product.** [Product.lean](proofs/Product.lean) expands `(ah*U+al)*(bh*U+bl)` with `U=2^64`, adds
+`U/2` and divides by U. Reducing the integral product by a multiple of `2^32` preserves the low 96
+bits. Rx words implement the floor/fraction split even when negative. Fractional product plus half
+fits u128; even the unreduced sum fits i128 (integral contribution magnitude ≤`2^126`, cross terms
+≤`2^95` each). Add/subtract/negate and narrowing implement modular integers. Right shift floors; left
+shift retains low 96 bits. Audit checks reversibility *before* narrowing (`046899b`, regression where
+the old intermediate was zero). See
+[32-bit column recombination](qualification/division.md#arithmetic-that-must-not-change) for
+`48049f6`.
+
+**Division.** For `b≥1`, integer leading-word bit length puts floored normalized `b′` in `[1/2,1)`;
+the second shift is zero. For `0<b<1` the right shift is zero and fraction clz scales both operands
+exactly. In the first case each normalization error is `<u`, so quotient perturbation is
+≤`2(1+|a/b|)u`. For `|a/b|<2^30` the normalized numerator magnitude is `<2^30+1`.
+
+The reciprocal polynomial's initial residual magnitude is ≤1/17 before rounding (quadratic extrema at
+endpoints and 3/4), <0.06 after. With `e=1−b′x` the ideal next residual is `e²`. Rounding `b′x` and
+the correction product adds ≤`(b′|x|+b′)u/2 ≤ (2+|e|)u/2`. [primitives.py](proofs/primitives.py)
+bounds five steps and the final rounded product: total absolute error `<(6|a/b|+4)u`. Iterates stay
+between 0 and 2.12. This is not a fixed few ulps for every quotient.
+
+**Square root.** For `6327<a<16823` set `b=floor_Q(a/4096)`, `e=1−bx²`. The seed gives `|e|<0.69`.
+Ideal `g=x(3−bx²)/2` has residual `(3+e)e²/4` and `0<g≤1/sqrt(b)<.81`. For `0<x<1`, rounding x²,
+multiplication by b, halving and final product perturb g by at most `(b/4+1/4+1/2+1/2)u<3u`. Ideal
+residual <1/2 keeps `g>3u`; the fractional extraction loses no integer bit. Eight iterations with
+residual perturbation `3bu(2*.81+3u)` give `|e|<33u`. Divide by `sqrt(b)(1+sqrt(b)x)>2` for
+inverse-root error. Flooring b costs `<u` by the derivative for `b>1.5`. The shift `xf>>6` **before**
+the last product costs `<a*u` in the returned sqrt. Including final rounding gives absolute error
+`<32768u`.
+
+**Scope of correspondence.** The iteration counts, constants and rounded order can be matched from
+[rx.rs](src/rx.rs) to [fxmodel.py](proofs/fxmodel.py); the quotient headroom check uses represented
+operands. In the CDT, each 24-bit subtraction propagates the strict-less-than borrow; the top
+difference including borrow fits signed 32 bits. `mulhi` splits inputs at 32 bits and propagates the
+middle carry; partial sum `ad` fits u64 and the four returned terms sum to the high half. FFT tables
+are read from source, not fitted to traces.
+
+In-place split consumes each pair before overwriting its first slot; compaction reads `2*i` ahead of
+`i`. Parent scratch preserves the unused metric and L during the first child, copies them to child
+scratch before storing the odd residual, and retains delta across the second call. `noout` elides only
+the unused inverse update/merge; the right root uses an implicit zero target and both walks reset the
+index. These are source arguments, not a machine-checked loop simulation. Neither integer lemmas nor
+trace agreement prove Rust refinement, SHAKE/NTT/keygen, injected backend semantics, compiler behavior
+or machine cost.
+
+**Review record.** The Astra follow-up to Fable's numerical analysis used `046899b` (scratch/audit),
+`a056a47` (embedding, primitive and uniform checks), `152e3b4` (composition and outward-rounded
+reports) and `8a09a3e` (WASM probe/oracle flags). See
+[reviewed proof output](evidence/astra-proofs.txt), [parameter check](evidence/astra-parameters.txt)
+and [reproduction guide](proofs/README.md). No corpus is an input to the uniform or composition check.

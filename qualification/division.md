@@ -1,15 +1,16 @@
-# Q32.64 division and square root — software gate
+# Division and square root: linked software gate at `48049f6`
 
-**Keep the deployment hold.** In the new ESP32-S3 release fixture the only
-conditional jumps in the two Newton routines are their fixed backedges; neither
-calls a helper. This removes a specific mismatch between the old binary and the
-[ideal work model](../ISOCHRONOUS.md). The model permits variable work such as
-proposal counts; it does not simulate key-derived carries or normalization
-counts. It does not *require* branchless code if cost is already public given
-the modeled transcript. But there is no such argument for these operands, nor
-for treating their branch costs as noise on replay. Eliminate those paths rather
-than add a declassification. No claim about operand latency follows from the
-new instruction sequence. [Build IDs, branch sites and tests](../evidence/division.txt).
+The S3 ELF `da7c30dd…` (app `61f65224…`) was **linked and inspected, not flashed**. The only
+conditional jumps in its two Newton routines are their fixed backedges; neither calls a helper. The
+[physical fixture](README.md) used ELF `18c7175d…` at `79a3485`, where division branched on carries.
+Its board byte match, time, stack and heap results are not measurements of this revision.
+
+The [exact-head record](../evidence/division.txt) identifies binaries, toolchain, build/inspection
+commands, branch sites, byte and arithmetic tests, and the unchanged optional Clippy failures. The
+byte runs at this revision used native x86-64, WASM/Node and emulated arm64, not a physical ARM
+target. The [work model](../ISOCHRONOUS.md) counts proposal and refill work, not secret carry branches
+or private shift costs. Removing a known branch does not bound operand latency or other paths in the
+binary.
 
 ## Arithmetic that must not change
 
@@ -24,9 +25,9 @@ new instruction sequence. [Build IDs, branch sites and tests](../evidence/divisi
   shifts by `31-s` and by one, so even `s=0` is defined. Sign-fill on the
   right, drop high bits on the left. Composition is the same floor or low-96
   shift. No discarded numerator bit is restored.
-* On 32-bit targets add the base-`2^32` columns in two half-word sums. For at
+* On non-audit 32-bit builds add the base-`2^32` columns in two half-word sums. For at
   most five terms with carry-in at most five, each sum including propagation
-  fits `u32` (`5*65535+5`); carry-out is at most five. `Product.lean:column`
+  fits `u32` (`5*65535+5`); carry-out is at most five. [`Product.lean:column`](../proofs/Product.lean)
   checks their recombination over natural numbers. Subtraction is addition
   of the complement with carry-in one. No conditional carry or wide addition
   is needed. The 64-bit path retains the widened product decomposition.
@@ -39,7 +40,7 @@ new instruction sequence. [Build IDs, branch sites and tests](../evidence/divisi
   higher columns cannot affect the result. This is the low 96 bits of
   `floor((A*B+2^63)/2^64)` for **signed scaled integers**, including negative
   half ties. A fractional operand is the same product with top word zero.
-  Audit still checks the exact widened result before narrowing, and now also
+  Audit checks the exact widened result before narrowing, and now also
   compares the limb result. The algebra and tests are not a Rust refinement
   theorem.
 * Five reciprocal and eight inverse-root iterations, constants, operation
@@ -49,48 +50,19 @@ new instruction sequence. [Build IDs, branch sites and tests](../evidence/divisi
   new correctly rounded real quotient/root. No stream, key, API, allocation,
   dependency, profile or signing decision changed.
 
-## Reference choices and C upstream decision
+## C object comparison and references
 
-* [BearSSL Big Integer Design](https://www.bearssl.org/bigint.html) leaves
-  headroom in i15/i31 limbs for carries and distinguishes platforms with
-  suitable widening multiplies. Here headroom is temporary: split the column
-  sum, not the stored Rx representation. The word products still need review.
-* RustCrypto `utils` `8895e247`, local `ctutils/src/primitives.rs`: explicit
-  borrow/carry bits (*Hacker's Delight* §§2-12, 2-13), wordwise zero counts
-  and target fallbacks. `cmov/src/backends/soft.rs` qualifies portable mask
-  code as best effort, like the `subtle` choices reviewed in [TIMING](../TIMING.md).
-  A hidden boolean alone doesn't fix carry branches *inside* widened products.
-  No imported implementation, barrier, inline asm or new crate here.
-* Cached RustCrypto `crypto-bigint` 0.7.11 `src/uint/div_limb.rs` normalizes a
-  nonzero divisor and precomputes a reciprocal following [Möller–Granlund](https://doi.org/10.1109/TC.2010.143);
-  its initial estimate uses fixed-width shift/subtract instead of a private
-  lookup. That is integer quotient/remainder, **not** our rounded Newton map.
-* Pornin `sign_rx.c` uses nonzero CLZ, word shifts and masked normalization;
-  the bit-at-a-time divider under `#if 0` is not executed. `sign_inner.h`
-  selects intrinsics or widened arithmetic on suitable hosts, word multiply
-  and `uint64_t` carry propagation otherwise. `Makefile` defaults to Clang
-  `-O2 -fno-strict-aliasing`; `Makefile.cm4` explicitly enables a separate
-  Cortex-M4 asm path. Neither specifies the Rust LLVM/S3 lowering.
-* Lace `core/libs/fips/{README.md,build.rs}` documents Xtensa GCC `-Os` carry
-  branches vs `-O2` `saltu` for libdecaf; `faest-aes/README.md` documents a
-  similar wide subtract. Those are C observations, not a Rust compiler switch.
-  We compared `sign_rx.c` from pristine `10e9c031` and corrected `98087010`
-  read-only with the pinned S3 GCC. Objects are identical between sources at
-  each tested level (`-O2`, `-Os`). `-O2` shows only the loop tests in both
-  routines; `-Os` branches on product carries in the arithmetic they use.
-  These are translation-unit inspections, not a linked C firmware assessment.
+`sign_rx.c` in pristine `10e9c031` and corrected `98087010` produced identical S3 objects **at each
+tested flag** under ESP GCC 14.2.0. With `-O2` only loop tests appeared in the two routines; `-Os`
+produced carry-dependent branches in their product arithmetic. This is a translation-unit comparison,
+not linked C firmware, a Cortex-M4 result or a prescription for Rust. Pristine C defaults to Clang
+`-O2`; `-fno-strict-aliasing` was added in the portability patch. `Makefile.cm4` selects a separate
+assembly path. The bit-at-a-time divider under `#if 0` is not executed.
 
-**Recommendation to owner:** privately share the compiler/flags, C object
-comparison and small disassembly excerpt as a portability/build advisory.
-The *class* of carry lowering is shared under the size-oriented C build;
-Rust's old wide-shift/LLVM control flow and this patch are Rust-specific.
-Suggest checking final links if supporting carry-flag-less targets. No claim
-about leakage in upstream defaults, Cortex-M4 asm, exploitability, incorrect
-outputs or a CVE. No upstream contact made.
-
-The new S3 image was linked and inspected, **not flashed**. The previous
-physical KAT, time, stack and heap results in [README](README.md) belong to
-that older firmware. Private cursor addresses, other arithmetic and callees,
-cache/PSRAM, spills, VM lowering, interrupts and prior state remain outside
-the work bound. Neither proof checks nor matching public vectors close those
-gates. No targeted measurements or live service tests.
+[BearSSL](https://www.bearssl.org/bigint.html) leaves headroom in stored limbs; here the headroom is
+temporary in a column sum. RustCrypto `ctutils`/`cmov` at `8895e247` informed carry/mask review;
+`crypto-bigint` 0.7.11's [Möller–Granlund](https://doi.org/10.1109/TC.2010.143) reciprocal is for
+integer quotient/remainder, not this rounded Newton map. Lace's libdecaf and faest-aes notes also
+distinguish Xtensa GCC carry lowering by optimization level. No implementations were imported. The C
+observation merits a portability/build question, not a claim about upstream leakage or incorrect
+output.
