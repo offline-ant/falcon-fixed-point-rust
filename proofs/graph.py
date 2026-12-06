@@ -141,7 +141,7 @@ def _parse_tables():
 
 
 TAB = _parse_tables()
-HALF_U = Fr(1, 2 * U) + Fr(1, 1 << 200)
+HALF_U = Fr(1, 2 * U)
 
 
 def _const(stored, exact, what):

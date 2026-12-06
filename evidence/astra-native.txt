@@ -1,0 +1,99 @@
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-assurance)
+    Finished `release` profile [optimized] target(s) in 17.99s
+     Running unittests src/lib.rs (target/release/build/falcon-fx512/2e06221723f042ea/out/falcon_fx512-2e06221723f042ea)
+
+running 19 tests
+test rx::tests::pinned_division ... ok
+test rx::tests::pinned_mul ... ok
+test rx::tests::pinned_sqrt ... ok
+test rx::tests::rounding_and_overflow_edges ... ok
+test sampler::tests::expm_and_lazy_boundary ... ok
+test sampler::tests::gaussian_strict_boundaries ... ok
+test sampler::tests::reduction_never_wraps_near_multiples_of_log2 ... ok
+test core_sign::tests::rejects_damaged_or_non_ntru_key_before_sampling ... ok
+test sampler::tests::upstream_sampler_sequence ... ok
+test shake::tests::empty_shake256 ... ok
+test wire::tests::reject_noncanonical ... ok
+test sampler::tests::both_subtree_transcripts ... ok
+test sampler::tests::guards_fail_closed ... ok
+test xpoly::tests::pinned_intermediates ... ok
+test certificate::tests::directional_rounding_edges ... ok
+test core_sign::tests::retry_known_draw ... ok
+test core_sign::tests::scratch_is_reusable_and_scrubbed ... ok
+test keygen::tests::full_upstream_public_test_keypair ... ok
+test sampler::tests::proposal_matches_model ... ok
+
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/public_kat.rs (target/release/build/falcon-fx512/11bde148a79072c6/out/public_kat-11bde148a79072c6)
+
+running 4 tests
+test raw_context_boundaries_and_signature_retry ... ok
+test reusable_scratch_matches_c_after_retry ... ok
+test master00_c_transcript ... ok
+test postsolve_rejection_and_old_wire ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/range_audit.rs (target/release/build/falcon-fx512/84daee9137493330/out/range_audit-84daee9137493330)
+
+running 2 tests
+test fresh_public_keys_stay_in_range ... ok
+test many_signatures_stay_in_range ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+
+   Doc-tests falcon_fx512
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-assurance)
+    Finished `release` profile [optimized] target(s) in 11.54s
+     Running unittests src/lib.rs (target/release/build/falcon-fx512/a2a4c93a9f4dd4df/out/falcon_fx512-a2a4c93a9f4dd4df)
+
+running 16 tests
+test rx::tests::audit_shift_checks_before_narrowing - should panic ... ok
+test rx::tests::pinned_sqrt ... ok
+test sampler::tests::expm_and_lazy_boundary ... ok
+test sampler::tests::gaussian_strict_boundaries ... ok
+test core_sign::tests::rejects_damaged_or_non_ntru_key_before_sampling ... ok
+test sampler::tests::reduction_never_wraps_near_multiples_of_log2 ... ok
+test sampler::tests::upstream_sampler_sequence ... ok
+test shake::tests::empty_shake256 ... ok
+test wire::tests::reject_noncanonical ... ok
+test sampler::tests::guards_fail_closed ... ok
+test xpoly::tests::pinned_intermediates ... ok
+test certificate::tests::directional_rounding_edges ... ok
+test core_sign::tests::retry_known_draw ... ok
+test core_sign::tests::scratch_is_reusable_and_scrubbed ... ok
+test keygen::tests::full_upstream_public_test_keypair ... ok
+test sampler::tests::proposal_matches_model ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+     Running tests/public_kat.rs (target/release/build/falcon-fx512/37efcdb79e57951b/out/public_kat-37efcdb79e57951b)
+
+running 4 tests
+test raw_context_boundaries_and_signature_retry ... ok
+test reusable_scratch_matches_c_after_retry ... ok
+test master00_c_transcript ... ok
+test postsolve_rejection_and_old_wire ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/range_audit.rs (target/release/build/falcon-fx512/4c45bcfdbf062e26/out/range_audit-4c45bcfdbf062e26)
+
+running 2 tests
+test fresh_public_keys_stay_in_range ... ok
+test many_signatures_stay_in_range ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+
+   Doc-tests falcon_fx512
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

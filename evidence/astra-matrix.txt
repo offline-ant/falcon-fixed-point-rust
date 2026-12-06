@@ -1,0 +1,47 @@
+d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946  full.kat
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
+public.bin: OK
+full.kat: OK
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-assurance)
+    Finished `release` profile [optimized] target(s) in 16.30s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-assurance/target/corrected/rust-public.bin
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling cpufeatures v0.2.17
+   Compiling rand_core v0.6.4
+   Compiling fn-dsa-comm v0.4.0
+   Compiling fn-dsa-vrfy v0.4.0
+   Compiling syn v2.0.119
+   Compiling zeroize_derive v1.5.0
+   Compiling zeroize v1.9.2
+   Compiling fn-dsa-kgen v0.4.0
+   Compiling fn-dsa-sign v0.4.0
+   Compiling fn-dsa v0.4.0
+   Compiling falcon-qualification-vrfy v0.0.0 (/home/devops/Projects/esp-pq/qualification/rust)
+    Finished `release` profile [optimized] target(s) in 0.41s
+historical fn-dsa 0.4.0: 144 signatures verified; wrong contexts/messages rejected
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-assurance)
+    Finished `release` profile [optimized] target(s) in 1.53s
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-assurance)
+    Finished `release` profile [optimized] target(s) in 1.52s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-assurance/target/corrected/arm64-public.bin
+frame bytes | memory.fill | calls to wipe | panic call sites | function (mangled tail)
+      33232 |           3 |             1 |                0 | 9core_sign4sign
+      24800 |          11 |             0 |                0 | 6keygen6keygen
+       4240 |           4 |             0 |                0 | 9core_sign6verify
+       3232 |           7 |             0 |                8 | check_key
+        656 |           0 |             0 |                0 | 2rxNtB2_2Rx9sqrt_spec
+        496 |           0 |             0 |                0 | 2rxNtB2_2Rx8div_spec
+        320 |           0 |             0 |               14 | 5xpoly9merge_fft
+        304 |           0 |             0 |               14 | 7samplerNtB4_4Walk4tree
+        256 |           0 |             0 |               11 | 5xpoly9split_fft
+        240 |           0 |             0 |                5 | 5xpoly13mul_iXadj_fft
+        224 |           2 |             0 |                5 | 9core_sign9challenge
+        224 |           2 |             0 |                2 | 5shake4hash
+        208 |           1 |             0 |                0 | 5shakeNtB2_11KeccakState7process
+         48 |           2 |             1 |                1 | 9core_sign13try_sign_with
+          0 |          23 |             0 |                0 | 9core_signNtB2_11SignScratch4wipe
+functions: 98  total panic call sites: 399
+imports: 0
