@@ -183,7 +183,10 @@ encoding/retry are data-dependent. Fixed-width Rust arithmetic also does
 not promise operand-independent instruction timing; check compiler lowering
 of widened multiplies, shifts and helper calls on each target. Repeated
 measurements of deterministic operations on the same secret are especially
-relevant. No timing, EM/power, fault or physical-hardware qualification.
+relevant. The [PC and physical ESP32-S3 fixture gate](qualification/README.md)
+checks bytes and resources, not leakage. In that Xtensa link even fixed-loop
+limb arithmetic has operand-dependent branches. No timing-security, EM/power
+or fault qualification.
 
 **Memory and failure.** Both scratch types contain integer arrays. Before
 return (including signing refusal), on unwind and on drop, volatile stores clear the
@@ -195,6 +198,6 @@ spills, registers or dead frames; an abort or trap can bypass cleanup.
 No OS entropy, heap or host imports are required. Stack exhaustion may abort
 rather than return false. See [ASSURANCE §5](ASSURANCE.md#5-implementation-evidence-and-remaining-decisions)
 for the measured standalone stack at the assurance checkpoint, not a budget
-for a new integration or toolchain. Native ARM hardware, board stack,
+for a new integration or toolchain. Native ARM hardware, worst-case board stack,
 compiler-level leakage and independent security review remain open.
 **Do not provision or freeze this signer on the basis of these results.**
