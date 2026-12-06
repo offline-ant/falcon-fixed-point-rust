@@ -202,7 +202,7 @@ impl Drop for Stream<'_> {
     fn drop(&mut self) {
         crate::wipe::scrub(&mut self.buf);
         self.pos = 0;
-        core::hint::black_box(self.pos);
+        core::hint::black_box(&self.pos);
     }
 }
 

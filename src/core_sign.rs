@@ -8,7 +8,7 @@
 //! fixed-point operations* are unchanged. No approximation is exchanged for a
 //! different approximation. This is not a low-stack Cortex-M implementation.
 //!
-//! All secret-dependent arrays of a signing call live in one [`SignScratch`]
+//! The main secret-dependent arrays of a signing call live in [`SignScratch`]
 //! (about 35 KiB), which the caller may place in static memory. It is
 //! scrubbed, best effort, before every return and on drop (`wipe.rs`).
 //! Copies in registers, spill slots and the frames of leaf functions are
@@ -96,8 +96,8 @@ struct Basis {
     cross: [i32; N],
 }
 
-/// Caller-provided working memory for [`try_sign_with`]. Holds every
-/// secret-dependent array of the signing call; it carries no state between
+/// Caller-provided working memory for [`try_sign_with`]. Holds the main
+/// signing arrays (the short-lived sampler window is separate); it carries no state between
 /// calls and is scrubbed (best effort) before each return and when dropped.
 pub struct SignScratch {
     basis: Basis,
@@ -295,6 +295,15 @@ fn mu(hpk: &[u8], ctx: &[u8], msg: &[u8], out: &mut [u8; 64]) {
     hash(&[hpk, &[0, ctx.len() as u8], ctx, msg], out);
 }
 
+// Exact for every 16-bit word. With R=ceil(2^32/q), w*R/2^32 exceeds
+// w/q by less than 65536/2^32 < 1/q (or is equal at w=0). This cannot
+// cross the next integer, so subtracting q times its floor gives w mod q.
+fn word_mod_q(w: u16) -> u16 {
+    const R: u64 = (1u64 << 32).div_ceil(Q as u64);
+    let quo = ((u64::from(w) * R) >> 32) as u16;
+    w - quo * Q as u16
+}
+
 /// H(nonce||mu) mapped to the ring, converted to internal NTT.
 /// Only an accepted nonce becomes public; rejected attempts are private.
 fn challenge(nonce: &[u8], mu: &[u8; 64], c: &mut ModQ) {
@@ -308,7 +317,7 @@ fn challenge(nonce: &[u8], mu: &[u8; 64], c: &mut ModQ) {
             x.extract(&mut pair);
             let w = u16::from_le_bytes(pair);
             if w < 61445 {
-                *v = w % (Q as u16);
+                *v = word_mod_q(w);
                 break;
             }
         }
@@ -556,6 +565,13 @@ mod tests {
         }
         s1.fill(9216);
         assert_eq!(candidate_shape(&s1), (false, N as u64 * 9216 * 9216));
+    }
+
+    #[test]
+    fn challenge_word_reduction() {
+        for w in 0..=u16::MAX {
+            assert_eq!(word_mod_q(w), w % Q as u16);
+        }
     }
 
     #[test]

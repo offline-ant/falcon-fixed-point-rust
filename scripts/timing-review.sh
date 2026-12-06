@@ -19,6 +19,10 @@ def body(name):
         raise SystemExit(f"reinspect: cannot locate unique {name}")
     return hits[0]
 
+challenge = body("9core_sign9challenge")
+if "i32.rem_u" in challenge or "i64.const 349497" not in challenge:
+    raise SystemExit("reinspect: challenge reduction changed or moved")
+print("WASM: challenge uses reciprocal 349497 instead of i32.rem_u")
 div = body("Rx8div_spec")
 sign = body("9core_sign13try_sign_with")
 if re.search(r"call [^\n]*<__(ashl|ashr|lshr)ti3>", div):
