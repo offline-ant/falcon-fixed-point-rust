@@ -33,7 +33,8 @@ def proposal_min():
 
 
 if __name__ == "__main__":
-    assert __debug__, "run without -O"
+    if not __debug__:
+        raise SystemExit("run without -O")
     p = proposal_min()
     assert p > F(52, 100)
     print("uniform per-proposal acceptance > 0.52 (first four magnitudes alone)")

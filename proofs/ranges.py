@@ -162,7 +162,7 @@ def main():
     check(lo == 512, "METRIC_MIN")
     src = (g.ROOT / "src/sampler.rs").read_text()
     check("const METRIC_MAX: i64 = (1 << 18) - 1;" in src, "METRIC_MAX")
-    check("let lim = d[i].shl(5);" in (g.ROOT / "src/core_sign.rs").read_text(), "top ratio 32")
+    check("let lim = d[i].shl(5).scaled();" in (g.ROOT / "src/core_sign.rs").read_text(), "top ratio 32")
 
     # --- 3.2 key FFTs --------------------------------------------------------
     gp = gram_fft_peak(16822)

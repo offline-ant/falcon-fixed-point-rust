@@ -10,6 +10,7 @@ cd "$(dirname "$0")"
 run() { echo "== $*"; timeout 55 "$@"; }
 run python3 iv.py
 run python3 samplerz.py
+run python3 finite.py
 run python3 vectors.py
 run python3 ranges.py
 run python3 embeddings.py
