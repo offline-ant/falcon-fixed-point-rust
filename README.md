@@ -154,7 +154,9 @@ not a security level or permission to serve a number of signing queries.
 Key distribution, deterministic-XOF assumptions and code refinement matter.
 The Q8 rule is sufficient but conservative, not the paper's exact key law.
 
-**Timing.** Addresses in the twiddle table and convolution loops depend on
+**Timing.** [TIMING.md](TIMING.md) documents the source hardening, reference
+licenses, byte-equivalence gates and scoped review of emitted code. The
+end-to-end signer remains variable-time. Addresses in the twiddle table and convolution loops depend on
 public indices. The certificate uses fixed-iteration integer long division
 instead of a hardware divide with a secret divisor. These facts do not
 make the implementation constant-time. Keygen rejection, NTRU failures,

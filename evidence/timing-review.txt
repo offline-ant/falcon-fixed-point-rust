@@ -1,0 +1,234 @@
+Public functional gates and static codegen review only; no timing experiment.
+Rust base 3634c2bb2e71356a378fcb169b74a618f0a9f628
+Rust implementation adf9d2a8ba666a7cbcd4028cf07138095ab73deb
+C oracle 98087010b554d01c139bb5e9d0be25b838a3ff48; clang -O2 -fno-strict-aliasing (see oracle.sh).
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+binary: rustc
+commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
+commit-date: 2026-11-09
+host: x86_64-unknown-linux-gnu
+release: 1.100.0
+LLVM version: 23.1.5
+cargo 1.100.0 (3acc79c0c 2026-11-05)
+clang version 21.1.8
+cc (GCC) 14.2.1 20250405
+  [    1c]  Linker: LLD 23.1.5 (/checkout/src/llvm-project/llvm 0a5579eb649d3634a9c30ac873300cc2944fa070)
+aarch64-linux-musl-gcc (GCC) 14.2.1 20250405
+GNU ld (GNU Binutils) 2.44
+qemu-aarch64 version 11.1.3
+Node v24.22.1, V8 13.6.233.17-node.58
+wasm-objdump 1.0.41
+Model name:                              AMD Ryzen 9 5950X 16-Core Processor
+Stepping:                                2
+Matrix: scripts/matrix.sh and tests/tools/matrix.rs (unchanged); default CPU targets,
+Cargo --offline --release --lib with no features, no RUSTFLAGS environment override.
+Default release overflow checks/debug assertions off, no explicit cross-crate LTO.
+Caller compiled directly with rustc -C opt-level=3 -C panic=abort; wasm link stack 1 MiB.
+ARM via QEMU user-mode only. Historical fn-dsa verifier is a separate test executable.
+See TIMING.md for what each site tests. No codegen claim about debug/audit builds.
+
+Oracle and vector hashes
++ scripts/oracle.sh /home/devops/Projects/falcon/c target/corrected
+d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946  full.kat
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
+public.bin: OK
+full.kat: OK
+a67b1da3262a75d0812f4d6de7c4c5ab993342eb3306b99be06f581ac7755b1e  target/corrected/oracle
+5036c2d06dc31be5fdcc475db3117e02b89fed4b8c665672b4cebf6ab64237d8  target/corrected/edges.kat
+cmp C vectors/bounded.bin: identical
+
+Native tests (unit, KAT, range, doctests)
++ timeout 55 cargo test --frozen --release
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.44s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++ timeout 55 cargo test --frozen --release --features audit
+test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
++ RUSTFLAGS='-C overflow-checks=yes'
++ timeout 55 cargo test --frozen --release
+test result: ok. 24 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+Matrix and memory observations
++ timeout 160 scripts/matrix.sh target/corrected
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-timing)
+    Finished `release` profile [optimized] target(s) in 4.16s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/rust-public.bin
+    Finished `release` profile [optimized] target(s) in 0.03s
+historical fn-dsa 0.4.0: 144 signatures verified; wrong contexts/messages rejected
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-timing)
+    Finished `release` profile [optimized] target(s) in 2.49s
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-timing)
+    Finished `release` profile [optimized] target(s) in 1.99s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/arm64-public.bin
++ scripts/frames.sh
+frame bytes | memory.fill | calls to wipe | panic call sites | function (mangled tail)
+      33232 |           3 |             1 |                0 | 9core_sign4sign
+      24800 |          11 |             0 |                0 | 6keygen6keygen
+       4240 |           4 |             0 |                0 | 9core_sign6verify
+       3232 |           7 |             0 |                8 | check_key
+        656 |           0 |             0 |                0 | 2rxNtB2_2Rx9sqrt_spec
+        464 |           0 |             0 |                0 | 2rxNtB2_2Rx8div_spec
+        320 |           0 |             0 |               14 | 5xpoly9merge_fft
+        304 |           0 |             0 |               14 | 7samplerNtB4_4Walk4tree
+        256 |           0 |             0 |               11 | 5xpoly9split_fft
+        240 |           0 |             0 |                5 | 5xpoly13mul_iXadj_fft
+        224 |           2 |             0 |                5 | 9core_sign9challenge
+        224 |           2 |             0 |                2 | 5shake4hash
+         48 |           2 |             1 |                0 | 9core_sign13try_sign_with
+          0 |          23 |             0 |                0 | 9core_signNtB2_11SignScratch4wipe
+functions: 97  total panic call sites: 398
+imports: 0
++ timeout 80 scripts/wasm-watermark.sh
+instrumented KAT: 24/24 records; maximum observed explicit SP decrement (including harness): 39920 bytes
++ RUSTFLAGS='-C overflow-checks=yes'
++ timeout 90 scripts/keys512.sh target/corrected
+040c5c403dee882b69f68dff43a8c17f3c0e2edb416c88b7cfe0df7d7e300b60  /home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/keys512.kat
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-timing)
+    Finished `release` profile [optimized] target(s) in 1.38s
+512 complete corrected secret/public keypairs match
+
+Baseline linked artifacts, SHA-256
+e823e802eb4388c430ede42874945d2210b97532e46faab04618f9ea9d98b8f6  native
+37f9b9901e409d2bbe0d2bf84fc90394f753bda9a34c8f073b56c488f7c8ae9f  arm64
+91edcad76a21f13c1901dc4c3d94ac8b56fc238414cf78e8e3e9fbaa43d5e137  kat.wasm
+
+Revised linked artifacts, SHA-256; targeted regression checks
+b77a1776b39704f3d2b2c2e393d1d28cc8cfc08249a7e875cbe4e08737a2fd5f  native
+7e1e3b2fae3eec8a139b2ca842703e1c863e101e6829da7274b6c9a8834a8fdc  arm64
+4e3d91c3579bb1d5b3dc773a120517d93e4a5238ffe4a8d7a294cbfa2a3e12c3  kat.wasm
+WASM: three reciprocal reduction sites; no i32.rem_s in try_sign_with
+WASM: no wide shift helper call in div_spec; __multi3 calls: 29
+WASM: Keccak process references __stack_pointer: False
+WASM: memory.fill instructions in SignScratch::wipe: 23
+Review branches, loop operands, addresses and stores in listings/. See TIMING.md.
+
+Baseline x86-64: hypothesis for this patch (two private decisions in unrolled dual_bound)
+   52224:	4c 39 c0             	cmp    %r8,%rax
+   52227:	41 0f 93 c2          	setae  %r10b
+   5222b:	72 03                	jb     52230 <falcon_fx512::certificate::accepts+0x4a0>
+   5222d:	4d 89 c3             	mov    %r8,%r11
+   52230:	4c 29 d8             	sub    %r11,%rax
+   52233:	31 c9                	xor    %ecx,%ecx
+   52235:	4d 0f a3 cf          	bt     %r9,%r15
+   52239:	0f 92 c1             	setb   %cl
+   5223c:	48 8d 1c 41          	lea    (%rcx,%rax,2),%rbx
+   52240:	31 c0                	xor    %eax,%eax
+   52242:	4d 89 c3             	mov    %r8,%r11
+   52245:	4c 39 c3             	cmp    %r8,%rbx
+   52248:	0f 93 c1             	setae  %cl
+   5224b:	73 93                	jae    521e0 <falcon_fx512::certificate::accepts+0x450>
+   5224d:	45 31 db             	xor    %r11d,%r11d
+   52250:	eb 8e                	jmp    521e0 <falcon_fx512::certificate::accepts+0x450>
+
+Revised x86-64: data mask and public counter backedge (entire dual_bound loop)
+   5f8f0:	45 8d 51 fe          	lea    -0x2(%r9),%r10d
+   5f8f4:	45 0f b6 d2          	movzbl %r10b,%r10d
+   5f8f8:	45 31 f6             	xor    %r14d,%r14d
+   5f8fb:	4d 0f a3 d4          	bt     %r10,%r12
+   5f8ff:	41 0f 92 c6          	setb   %r14b
+   5f903:	4f 8d 1c 5e          	lea    (%r14,%r11,2),%r11
+   5f907:	45 31 d2             	xor    %r10d,%r10d
+   5f90a:	4d 39 c3             	cmp    %r8,%r11
+   5f90d:	41 0f 93 c2          	setae  %r10b
+   5f911:	4c 89 54 24 08       	mov    %r10,0x8(%rsp)
+   5f916:	4c 8b 54 24 08       	mov    0x8(%rsp),%r10
+   5f91b:	48 01 ed             	add    %rbp,%rbp
+   5f91e:	4c 09 d5             	or     %r10,%rbp
+   5f921:	49 f7 da             	neg    %r10
+   5f924:	4d 21 c2             	and    %r8,%r10
+   5f927:	4d 29 d3             	sub    %r10,%r11
+   5f92a:	49 ff c9             	dec    %r9
+   5f92d:	49 83 f9 01          	cmp    $0x1,%r9
+   5f931:	77 bd                	ja     5f8f0 <falcon_fx512::certificate::accepts+0x290>
+
+Revised aarch64: same operation; b.hi takes flags from compare on x30
+  4112d8:	d1000bc9 	sub	x9, x30, #0x2
+  4112dc:	d10007de 	sub	x30, x30, #0x1
+  4112e0:	9ac92449 	lsr	x9, x2, x9
+  4112e4:	b37ffb49 	bfi	x9, x26, #1, #63
+  4112e8:	eb1c013f 	cmp	x9, x28
+  4112ec:	1a9f37e5 	cset	w5, cs	// cs = hs, nlast
+  4112f0:	f10007df 	cmp	x30, #0x1
+  4112f4:	f90007e5 	str	x5, [sp, #8]
+  4112f8:	f94007e5 	ldr	x5, [sp, #8]
+  4112fc:	cb0503fa 	neg	x26, x5
+  411300:	aa0004a0 	orr	x0, x5, x0, lsl #1
+  411304:	8a1a039a 	and	x26, x28, x26
+  411308:	cb1a013a 	sub	x26, x9, x26
+  41130c:	54fffe68 	b.hi	4112d8 <falcon_fx512::certificate::accepts+0x1d0>  // b.pmore
+
+Baseline wasm: signed remainder sites; branch conditions in the wide shift helper
+ 01461a: 6f                         |             i32.rem_s
+ 014657: 6f                         |             i32.rem_s
+ 01490c: 6f                         |         i32.rem_s
+0169f9 func[96] <__ashlti3>:
+ 0169fa: 01 7e                      | local[4] type=i64
+ 0169fc: 02 40                      | block
+ 0169fe: 02 40                      |   block
+ 016a00: 20 03                      |     local.get 3
+ 016a02: 41 c0 00                   |     i32.const 64
+ 016a05: 71                         |     i32.and
+ 016a06: 0d 00                      |     br_if 0
+ 016a08: 20 03                      |     local.get 3
+ 016a0a: 45                         |     i32.eqz
+ 016a0b: 0d 01                      |     br_if 1
+
+Revised wasm: one q-prime site. 47103 = -18433 mod 2^16.
+ 0144e8: 42 d9 9f ac 9c 0e          |         i64.const 3817541593
+ 0144ee: 7e                         |         i64.mul
+ 0144ef: 42 80 80 80 80 80 80 08    |         i64.const 35184372088832
+ 0144f7: 7c                         |         i64.add
+ 0144f8: 42 2e                      |         i64.const 46
+ 0144fa: 88                         |         i64.shr_u
+ 0144fb: 42 ff ef 02                |         i64.const 47103
+ 0144ff: 7e                         |         i64.mul
+ 014500: 20 25                      |         local.get 37
+ 014502: 7c                         |         i64.add
+ 014503: 3d 01 00                   |         i64.store16 1 0
+
+Revised wasm: SHAKE reset in SignScratch::wipe
+ 01270a: 20 00                      | local.get 0
+ 01270c: 41 00                      | i32.const 0
+ 01270e: 41 cd 01                   | i32.const 205
+ 012711: fc 0b 00                   | memory.fill 0
+
+Alternate LTO compile and checks (same public oracle files)
++ export FALCON_KAT=/home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/full.kat FALCON_EDGE_KAT=/home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/edges.kat
++ mkdir -p /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/x86_64-unknown-linux-gnu
++ rustc -C opt-level=3 -C panic=abort -C codegen-units=1 --edition=2021 --target x86_64-unknown-linux-gnu --crate-name falcon_fx512 --crate-type rlib -C embed-bitcode=yes src/lib.rs --out-dir /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/x86_64-unknown-linux-gnu
++ rustc -C opt-level=3 -C panic=abort -C codegen-units=1 --edition=2021 --target x86_64-unknown-linux-gnu -C lto=fat --extern falcon_fx512=/home/devops/Projects/falcon/worktrees/rust-timing/target/lto/x86_64-unknown-linux-gnu/libfalcon_fx512.rlib tests/tools/matrix.rs -o /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/native
++ mkdir -p /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/wasm32-unknown-unknown
++ rustc -C opt-level=3 -C panic=abort -C codegen-units=1 --edition=2021 --target wasm32-unknown-unknown --crate-name falcon_fx512 --crate-type rlib -C embed-bitcode=yes src/lib.rs --out-dir /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/wasm32-unknown-unknown
++ rustc -C opt-level=3 -C panic=abort -C codegen-units=1 --edition=2021 --target wasm32-unknown-unknown -C lto=fat --extern falcon_fx512=/home/devops/Projects/falcon/worktrees/rust-timing/target/lto/wasm32-unknown-unknown/libfalcon_fx512.rlib tests/tools/matrix.rs --crate-type cdylib -C link-arg=-zstack-size=1048576 -o /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/kat.wasm
++ timeout 55 /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/native
++ cmp /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/public.bin target/corrected/public.bin
++ timeout 55 node tests/tools/run.mjs /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/kat.wasm
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
+a28eb5605d0fe1203d28af3ff143fb87ef39817129c1078b7c52751571368164  /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/native
+71ad9c48428f544dd40d7be77ec346e3768f6202b6e36a3f5f5d8c8d82bf4284  /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/kat.wasm
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-timing/target/lto/public.bin
+
+Fat LTO x86-64: dual_bound selection through loop backedge
+   5709a:	4d 39 fb             	cmp    %r15,%r11
+   5709d:	41 0f 93 c2          	setae  %r10b
+   570a1:	4c 89 54 24 08       	mov    %r10,0x8(%rsp)
+   570a6:	4c 8b 54 24 08       	mov    0x8(%rsp),%r10
+   570ab:	48 01 ed             	add    %rbp,%rbp
+   570ae:	4c 09 d5             	or     %r10,%rbp
+   570b1:	49 f7 da             	neg    %r10
+   570b4:	4d 21 fa             	and    %r15,%r10
+   570b7:	4d 29 d3             	sub    %r10,%r11
+   570ba:	49 ff c9             	dec    %r9
+   570bd:	49 83 f9 01          	cmp    $0x1,%r9
+   570c1:	77 bd                	ja     57080 <falcon_fx512::certificate::accepts+0x290>
+
+Regression check on unmodified baseline module (expected nonzero):
+reinspect: wide shift helper in division
