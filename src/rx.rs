@@ -9,6 +9,13 @@
 //! data in this module. Timing of widened multiplies, leading_zeros and
 //! variable shifts (including backend helpers) needs target-specific
 //! analysis. Defined arithmetic is not a constant-time claim.
+//!
+//! With the test-only cargo feature `audit`, every add, subtract, negate,
+//! multiply and left shift panics if its mathematical result is outside
+//! the signed 96-bit range, and `sqrt_spec` checks that each Newton
+//! iterate is a fraction. The feature exists to observe the range
+//! theorem of `NUMERICS.md` on test inputs; it must not be enabled in a
+//! signer (it panics, and its checks are not constant-time).
 
 use core::ops::{Add, Mul, Neg, Sub};
 
@@ -44,6 +51,18 @@ impl Rx {
         Self::words(x as u32, (x >> 32) as u32, (x >> 64) as u32)
     }
 
+    // Result of an operation whose mathematical value is `x`. All callers
+    // keep |x| far below 2^127, so `x` itself is exact.
+    #[inline]
+    fn fit(x: i128) -> Self {
+        #[cfg(feature = "audit")]
+        assert!(
+            (-(1i128 << 95)..(1i128 << 95)).contains(&x),
+            "Q32.64 operation left the signed 96-bit range"
+        );
+        Self::from_scaled(x)
+    }
+
     #[inline]
     pub(crate) fn half(self) -> Self {
         self.shr(1)
@@ -59,14 +78,14 @@ impl Rx {
 
     #[inline]
     pub(crate) fn shl(self, e: u32) -> Self {
-        Self::from_scaled(self.scaled() << e)
+        Self::fit(self.scaled() << e)
     }
 
     #[inline]
     pub(crate) fn ufmul(self, b: u64) -> Self {
         // Each term is at most 96 bits; rounding of the fractional
         // product is the same even for a negative input (floor + frac).
-        Self::from_scaled((self.floor() as i128) * (b as i128) + ufmul(self.frac(), b) as i128)
+        Self::fit((self.floor() as i128) * (b as i128) + ufmul(self.frac(), b) as i128)
     }
 
     // Precondition: b > 0 and the result does not overflow. C uses up to
@@ -81,6 +100,8 @@ impl Rx {
         let l = b.frac().leading_zeros();
         let a = self.shr(r).shl(l);
         let bf = b.shl(l).frac();
+        #[cfg(feature = "audit")]
+        assert!(b.floor() == 0 && bf >> 63 == 1, "div_spec divisor not positive");
 
         const C32_17: Rx = Rx::words(3789677026, 3789677025, 1);
         const C48_17: Rx = Rx::words(3537031891, 3537031890, 2);
@@ -102,7 +123,10 @@ impl Rx {
         let mut xf = 11805916207174113034u64;
         for _ in 0..8 {
             let y = (Self::of(3) - b.ufmul(ufmul(xf, xf))).half();
-            xf = y.ufmul(xf).frac();
+            let x = y.ufmul(xf);
+            #[cfg(feature = "audit")]
+            assert!(x.floor() == 0, "sqrt_spec iterate is not a fraction");
+            xf = x.frac();
         }
         self.ufmul(xf >> 6)
     }
@@ -112,21 +136,21 @@ impl Add for Rx {
     type Output = Self;
     #[inline]
     fn add(self, b: Self) -> Self {
-        Self::from_scaled(self.scaled() + b.scaled())
+        Self::fit(self.scaled() + b.scaled())
     }
 }
 impl Sub for Rx {
     type Output = Self;
     #[inline]
     fn sub(self, b: Self) -> Self {
-        Self::from_scaled(self.scaled() - b.scaled())
+        Self::fit(self.scaled() - b.scaled())
     }
 }
 impl Neg for Rx {
     type Output = Self;
     #[inline]
     fn neg(self) -> Self {
-        Self::from_scaled(-self.scaled())
+        Self::fit(-self.scaled())
     }
 }
 impl Mul for Rx {
@@ -138,8 +162,12 @@ impl Mul for Rx {
         // the cross terms; the sum then fits comfortably in i128.
         let (ah, al) = (self.floor(), self.frac());
         let (bh, bl) = (b.floor(), b.frac());
+        #[cfg(not(feature = "audit"))]
         let integral = (ah.wrapping_mul(bh) as i128) << 64;
-        Self::from_scaled(
+        // |ah*bh| <= 2^62: the unreduced sum still fits an i128.
+        #[cfg(feature = "audit")]
+        let integral = (i128::from(ah) * i128::from(bh)) << 64;
+        Self::fit(
             integral
                 + (ah as i128) * (bl as i128)
                 + (bh as i128) * (al as i128)
@@ -161,6 +189,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg(not(feature = "audit"))]
     fn rounding_and_overflow_edges() {
         let epsilon = Rx::words(1, 0, 0);
         let min = Rx::of(i32::MIN);
@@ -185,6 +214,7 @@ mod tests {
     // root probes are inside the documented domains. This checks exact
     // operation/rounding agreement, not a worst-case precision bound.
     #[test]
+    #[cfg(not(feature = "audit"))]
     fn pinned_mul() {
         #[rustfmt::skip]
         let vectors: &[(i128,i128,i128)] = &[
@@ -213,6 +243,7 @@ mod tests {
         }
     }
     #[test]
+    #[cfg(not(feature = "audit"))]
     fn pinned_division() {
         #[rustfmt::skip]
         let vectors: &[(i128,i128,i128)] = &[

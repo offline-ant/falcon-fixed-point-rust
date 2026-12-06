@@ -8,7 +8,7 @@ mod poly;
 mod vect;
 mod zint31;
 
-use crate::{shake::Shake256, wire::encode_key};
+use crate::{shake::Shake256, wipe::scrub, wire::encode_key};
 
 const N: usize = 512;
 const LOGN: u32 = 9;
@@ -40,46 +40,112 @@ fn sample(rng: &mut Shake256, p: &mut [i8; N]) {
     }
 }
 
+/// Caller-provided working memory for [`keygen_with`] (about 27 KiB). It
+/// holds every candidate (f, g, F, G) and the solver workspace, carries no
+/// state between calls and is scrubbed (best effort, see `wipe.rs`) before
+/// each return and when dropped.
+#[allow(non_snake_case)]
+pub struct KeygenScratch {
+    rng: Shake256,
+    f: [i8; N],
+    g: [i8; N],
+    F: [i8; N],
+    G: [i8; N],
+    h: [u16; N],
+    t16: [u16; N],
+    t32: [u32; 5 * N],
+    tx: [fxp::FXR; 5 * N / 2],
+}
+
+impl KeygenScratch {
+    /// Zero-initialized scratch (usable in a `static`).
+    pub const fn new() -> Self {
+        Self {
+            rng: Shake256::new(),
+            f: [0; N],
+            g: [0; N],
+            F: [0; N],
+            G: [0; N],
+            h: [0; N],
+            t16: [0; N],
+            t32: [0; 5 * N],
+            tx: [fxp::FXR::ZERO; 5 * N / 2],
+        }
+    }
+
+    fn wipe(&mut self) {
+        self.rng.restart();
+        scrub(&mut self.f);
+        scrub(&mut self.g);
+        scrub(&mut self.F);
+        scrub(&mut self.G);
+        scrub(&mut self.h);
+        scrub(&mut self.t16);
+        scrub(&mut self.t32);
+        scrub(&mut self.tx);
+    }
+}
+
+impl Default for KeygenScratch {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for KeygenScratch {
+    fn drop(&mut self) {
+        self.wipe();
+    }
+}
+
 /// Generate a key pair for the *experimental C512-Q8-v1* standard-mode
 /// algorithm. `seed` is absorbed as-is (there is no RNG or implicit length
 /// prefix); it must contain fresh private entropy in real use. Retry uses
 /// the same SHAKE stream, including when a candidate f is not invertible and
 /// no g has yet been drawn. The rejection loop has no fixed worst-case time.
-/// The workspace is on the stack, not heap-allocated or guaranteed erased.
-#[allow(non_snake_case)]
+/// The workspace is on the stack; see [`keygen_with`] to place it elsewhere.
 pub fn keygen(seed: &[u8], sk: &mut [u8; 1345], pk: &mut [u8; 897]) {
-    let mut rng = Shake256::new();
-    rng.inject(seed);
-    rng.flip();
-    let mut f = [0; N];
-    let mut g = [0; N];
-    let mut F = [0; N];
-    let mut G = [0; N];
-    let mut h = [0; N];
-    let mut t16 = [0; N];
-    let mut t32 = [0; 5 * N];
-    let mut tx = [fxp::FXR::ZERO; 5 * N / 2];
+    let mut scratch = KeygenScratch::new();
+    keygen_with(&mut scratch, seed, sk, pk);
+}
+
+/// [`keygen`] with caller-provided working memory, scrubbed before return.
+/// `sk` and `pk` are written only once, with the accepted key.
+pub fn keygen_with(
+    ws: &mut KeygenScratch,
+    seed: &[u8],
+    sk: &mut [u8; 1345],
+    pk: &mut [u8; 897],
+) {
+    ws.rng.restart();
+    ws.rng.inject(seed);
+    ws.rng.flip();
     loop {
-        sample(&mut rng, &mut f);
-        if !mq::mqpoly_small_is_invertible(LOGN, &f, &mut t16) {
+        sample(&mut ws.rng, &mut ws.f);
+        if !mq::mqpoly_small_is_invertible(LOGN, &ws.f, &mut ws.t16) {
             continue;
         }
-        sample(&mut rng, &mut g);
+        sample(&mut ws.rng, &mut ws.g);
         // Both samplers yield [-17,17]: at most 2*512*17^2 fits in u32.
-        let sn: u32 = f.iter().chain(&g).map(|&x| i32::from(x).pow(2) as u32).sum();
-        if sn >= 16823 || !ntru::check_ortho_norm(LOGN, &f, &g, &mut tx) {
+        let sn: u32 = (ws.f.iter().chain(&ws.g))
+            .map(|&x| i32::from(x).pow(2) as u32)
+            .sum();
+        if sn >= 16823 || !ntru::check_ortho_norm(LOGN, &ws.f, &ws.g, &mut ws.tx) {
             continue;
         }
-        if !ntru::solve_NTRU(LOGN, &f, &g, &mut F, &mut G, &mut t32, &mut tx) {
+        if !ntru::solve_NTRU(
+            LOGN, &ws.f, &ws.g, &mut ws.F, &mut ws.G, &mut ws.t32, &mut ws.tx,
+        ) {
             continue;
         }
-        if !crate::certificate::accepts([&f, &g, &F, &G]) {
+        if !crate::certificate::accepts([&ws.f, &ws.g, &ws.F, &ws.G]) {
             continue;
         }
-        mq::mqpoly_div_small_nttx(LOGN, &f, &g, &mut h, &mut t16);
-        encode_key(&f, &g, &F, &h, sk, pk);
+        mq::mqpoly_div_small_nttx(LOGN, &ws.f, &ws.g, &mut ws.h, &mut ws.t16);
+        encode_key(&ws.f, &ws.g, &ws.F, &ws.h, sk, pk);
         break;
     }
+    ws.wipe();
 }
 
 #[cfg(test)]

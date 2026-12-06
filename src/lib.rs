@@ -10,8 +10,9 @@ mod keygen;
 mod rx;
 mod sampler;
 mod shake;
+mod wipe;
 mod wire;
 mod xpoly;
 
-pub use core_sign::{sign, verify};
-pub use keygen::keygen;
+pub use core_sign::{sign, try_sign, try_sign_with, verify, SignError, SignScratch};
+pub use keygen::{keygen, keygen_with, KeygenScratch};

@@ -34,7 +34,7 @@ impl KeccakState {
     ];
 
     // Create a new KeccakState initialized at zero.
-    fn new() -> Self {
+    const fn new() -> Self {
         Self([0u64; 25])
     }
 
@@ -459,10 +459,14 @@ impl KeccakState {
         A[20] = !A[20];
 
         self.0 = A;
+        // The working copy held the whole (possibly secret) state.
+        crate::wipe::scrub(&mut A);
     }
 }
 
 /// Internal SHAKE256 stream. Reads are contiguous even across a rate boundary.
+/// The state is scrubbed (best effort, see `wipe.rs`) on drop and restart;
+/// the type is deliberately neither `Clone` nor `Copy`.
 pub(crate) struct Shake256 {
     state: KeccakState,
     ptr: usize,
@@ -473,12 +477,19 @@ impl Shake256 {
     const RATE: usize = 136;
 
     /// Create a new instance.
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self {
             state: KeccakState::new(),
             ptr: 0,
             flipped: false,
         }
+    }
+
+    /// Return to the freshly created state, in place.
+    pub fn restart(&mut self) {
+        crate::wipe::scrub(&mut self.state.0);
+        self.ptr = 0;
+        self.flipped = false;
     }
 
     /// Inject some bytes into the engine.
@@ -538,6 +549,12 @@ impl Shake256 {
             }
         }
         self.ptr = ptr;
+    }
+}
+
+impl Drop for Shake256 {
+    fn drop(&mut self) {
+        self.restart();
     }
 }
 

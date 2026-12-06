@@ -6,6 +6,7 @@ mod keygen;
 mod rx;
 mod sampler;
 mod shake;
+mod wipe;
 mod wire;
 mod xpoly;
 use rx::Rx;

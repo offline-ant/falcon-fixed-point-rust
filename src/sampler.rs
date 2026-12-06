@@ -3,9 +3,58 @@
 //! Port of Thomas Pornin's `sign_sampler.c` at c-fn-dsa-fx32.64
 //! 10e9c031bce4705965305bb7e5923f8cd8e286e5 (Unlicense). Preserve both
 //! the ordered sequence of rounded operations and the SHAKE byte cursor.
-//! No expanded-key tree. This is not a bound on the Gaussian error.
+//! No expanded-key tree.
+//!
+//! Additions to the port (none changes a value, rounding or stream byte on
+//! the states the pinned C can validly reach):
+//!
+//! * Range guards. `NUMERICS.md` section 3 proves that if no guard trips
+//!   then no Q32.64 operation of the walk overflows, every `div_spec` and
+//!   `sqrt_spec` precondition holds, the Bernoulli argument reduction cannot
+//!   wrap and each sampled integer fits its `i16` slot. The guards are the
+//!   runtime hypotheses of that proof; a trip abandons the walk (fail
+//!   closed) instead of continuing on undefined numerics.
+//! * `proposal` isolates the accept/reject integer arithmetic as a pure
+//!   function. `NUMERICS.md` section 2 bounds its exact law.
+//!
+//! Guards compare secret-dependent values. They are not taken on valid
+//! states, but this module makes no constant-time claim (see README).
 
 use crate::{rx::Rx, shake::Shake256, xpoly};
+
+/// Why a tree walk was abandoned.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Fault {
+    /// A key-only quantity (tree metric, leaf, inverse sigma) left the
+    /// range for which the arithmetic is specified.
+    Key,
+    /// A center of this attempt would not fit the `i16` sample storage.
+    Center,
+}
+
+/// Tree metrics (Gram values and Schur complements) admitted by the walk:
+/// integer part in `[512, 2^18)`. Exact values of a certified key lie in
+/// `[q/16, 16q] = [768.06, 196624]`.
+const METRIC_MIN: i64 = 512;
+const METRIC_MAX: i64 = (1 << 18) - 1;
+/// Inverse-sigma domain of the sampler analysis, `[0.5716, 0.78257]` in
+/// units of 2^-64 (`proofs/samplerz.py` reads these two lines). Exact
+/// leaves of a certified key give `[0.571686, 0.782565]`.
+pub(crate) const ISIGMA_LO: u64 = 10544158912532379703;
+pub(crate) const ISIGMA_HI: u64 = 14435868509762883808;
+/// |floor(center)| admitted at a leaf; a proposal adds at most 19.
+const CENTER_MAX: i32 = 32747;
+
+/// True iff every value has its integer part in the metric range.
+/// Accumulates instead of stopping at the first (secret) index.
+pub(crate) fn metric_ok(d: &[Rx]) -> bool {
+    let mut bad = 0i64;
+    for x in d {
+        let f = i64::from(x.floor());
+        bad |= (f - METRIC_MIN) | (METRIC_MAX - f);
+    }
+    bad >= 0
+}
 
 const IQ: Rx = Rx::words(3827689952, 349496, 0);
 const INV_2SQRSIGMA0: Rx = Rx::words(125273110, 647960451, 0);
@@ -81,17 +130,30 @@ fn expm_p63(x: u64, ccs: u64) -> u64 {
     ];
     let mut y = P[0];
     for &p in &P[1..] {
-        y = p.wrapping_sub(mulhi(x, y));
+        let t = mulhi(x, y);
+        #[cfg(feature = "audit")]
+        assert!(t <= p, "FACCT Horner step wrapped");
+        y = p.wrapping_sub(t);
     }
     mulhi(ccs, y)
 }
 
+// For 0 <= x < 62 (all the sampler produces on its guarded domain) the
+// reduction gives 0 <= r <= LOG2 + 2 ulp, so `r.frac()` is r itself, and
+// the scaled exponential is at least 1, so the subtraction cannot wrap
+// (NUMERICS.md 2.2-2.4). Outside that domain the result is unspecified.
 fn ber_threshold(x: Rx, ccs: u64) -> u64 {
     let si = (x * INV_LOG2).floor();
     let r = x - Rx::of(si) * LOG2;
     let s = si as u32;
     let shift = (s | (63u32.wrapping_sub(s) >> 26)) & 63;
-    (expm_p63(r.frac(), ccs) << 1).wrapping_sub(1) >> shift
+    let y = expm_p63(r.frac(), ccs);
+    #[cfg(feature = "audit")]
+    assert!(
+        (0..=89).contains(&si) && r.floor() == 0 && r.frac() <= LOG2.frac() + 2 && y >= 1,
+        "Bernoulli argument outside its analysed domain"
+    );
+    (y << 1).wrapping_sub(1) >> shift
 }
 
 fn lazy_lt(mut next_byte: impl FnMut() -> u8, threshold: u64) -> bool {
@@ -104,22 +166,51 @@ fn lazy_lt(mut next_byte: impl FnMut() -> u8, threshold: u64) -> bool {
     false
 }
 
+/// Per-leaf constants of the rejection step: `isigma^2/2` and
+/// `ccs = sigma_min * isigma` (a fraction: the guard keeps it below 1).
+#[derive(Clone, Copy)]
+struct Scale {
+    dss: Rx,
+    ccs: u64,
+}
+
+impl Scale {
+    fn new(isigma: Rx) -> Self {
+        let c = isigma * SIGMA_MIN;
+        #[cfg(feature = "audit")]
+        assert!(c.floor() == 0, "ccs is not a fraction");
+        Self {
+            dss: (isigma * isigma).half(),
+            ccs: c.frac(),
+        }
+    }
+}
+
+/// One proposal: sign bit `b`, half-Gaussian magnitude `z0` in 0..=18 and
+/// the fractional center `r` in [0,1). Returns the candidate offset `z`
+/// and the acceptance threshold `T`: the caller accepts iff a uniform
+/// 64-bit integer is below `T`, i.e. with probability exactly `T/2^64`.
+/// The operation order and each rounding are those of the pinned source.
+fn proposal(b: i32, z0: i32, r: Rx, sc: Scale) -> (i32, u64) {
+    let z = b + (2 * b - 1) * z0;
+    let d = Rx::of(z) - r;
+    let x = (d * d) * sc.dss - Rx::of(z0 * z0) * INV_2SQRSIGMA0;
+    (z, ber_threshold(x, sc.ccs))
+}
+
+// Caller guarantees |floor(mu)| <= CENTER_MAX and isigma in the guarded
+// domain. The loop has no deterministic iteration bound.
 fn next(rng: &mut Shake256, mu: Rx, isigma: Rx) -> i32 {
     let s = mu.floor();
     let r = mu - Rx::of(s);
-    let dss = (isigma * isigma).half();
-    let ccs = (isigma * SIGMA_MIN).frac();
+    let sc = Scale::new(isigma);
     loop {
         let mut bytes = [0; 10];
         rng.extract(&mut bytes);
         let lo = u64::from_le_bytes(bytes[..8].try_into().unwrap());
         let hi = u16::from_le_bytes([bytes[8], bytes[9]]);
-        let b = (lo & 1) as i32;
-        let z0 = gaussian0(lo, hi);
-        let z = b + (2 * b - 1) * z0;
-        let d = Rx::of(z) - r;
-        let x = (d * d) * dss - Rx::of(z0 * z0) * INV_2SQRSIGMA0;
-        let threshold = ber_threshold(x, ccs);
+        crate::wipe::scrub(&mut bytes);
+        let (z, threshold) = proposal((lo & 1) as i32, gaussian0(lo, hi), r, sc);
         if lazy_lt(
             || {
                 let mut b = [0];
@@ -138,17 +229,29 @@ struct Walk<'a> {
     dz: &'a mut [i16; 512],
     off: u16,
     right: bool,
+    // False only in the synthetic-input differential test below.
+    guard: bool,
 }
 
 impl Walk<'_> {
-    fn leaf(&mut self, tmp: &mut [Rx], init0: bool, noout: bool) {
-        // Symplectic subtree has reciprocal leaf, scaled by q^2.
+    fn leaf(&mut self, tmp: &mut [Rx], init0: bool, noout: bool) -> Result<(), Fault> {
+        // Symplectic subtree has reciprocal leaf, scaled by q^2. tmp[2] is
+        // a guarded metric, hence a positive divisor with quotient < 2^19.
         let a = if self.right {
             Rx::of(151019521).div_spec(tmp[2])
         } else {
             tmp[2]
         };
+        // sqrt_spec is specified on (6327, 16823) only.
+        if self.guard && !(6328..=16822).contains(&a.floor()) {
+            return Err(Fault::Key);
+        }
         let isigma = a.sqrt_spec() * INV_SIGMA;
+        if self.guard
+            && (isigma.floor() != 0 || !(ISIGMA_LO..=ISIGMA_HI).contains(&isigma.frac()))
+        {
+            return Err(Fault::Key);
+        }
         self.off -= 1;
         // Reverse the low 8 bits (256 leaf pairs visited in reverse order).
         let j = (self.off as u8).reverse_bits() as usize;
@@ -157,17 +260,25 @@ impl Walk<'_> {
             if !init0 {
                 t = t + tmp[i];
             }
+            // The integer returned is floor(t) + z with -18 <= z <= 19:
+            // inside the guard it fits i16 and the i32 sum cannot wrap.
+            if self.guard && !(-CENTER_MAX..=CENTER_MAX).contains(&t.floor()) {
+                return Err(Fault::Center);
+            }
             let z = next(self.rng, t, isigma);
             self.dz[k] = z as i16;
             if !noout {
                 tmp[i] = t - Rx::of(z);
             }
         }
+        Ok(())
     }
 
     // tmp: target t[n], self-adjoint metric a[n/2], scratch[n/2].
     // Returns u=t-z in tmp[..n] unless noout; always updates dz at leaves.
-    fn tree(&mut self, k: u32, tmp: &mut [Rx], init0: bool, noout: bool) {
+    // Precondition (guarded by the caller at the root, here for children):
+    // every metric value is in the metric range.
+    fn tree(&mut self, k: u32, tmp: &mut [Rx], init0: bool, noout: bool) -> Result<(), Fault> {
         if k == 1 {
             return self.leaf(tmp, init0, noout);
         }
@@ -184,18 +295,25 @@ impl Walk<'_> {
             }
             // First child needs the Schur complement on the left tree,
             // the original a0 on the right. Save the other for child 2.
+            // a0 is a mean of two guarded metrics; the Schur complement is
+            // the only new metric and is guarded before any use.
             let (saved, l) = here[h..].split_at_mut(q);
-            if self.right {
+            let schur_ok = if self.right {
                 xpoly::LDL_fft(k - 1, saved, l, a0, b1);
                 for x in l {
                     *x = -*x;
                 }
+                metric_ok(saved)
             } else {
                 saved.copy_from_slice(a0);
                 xpoly::LDL_fft(k - 1, a0, l, saved, b1);
+                metric_ok(a0)
+            };
+            if self.guard && !schur_ok {
+                return Err(Fault::Key);
             }
         }
-        self.tree(k - 1, child, init0, false);
+        self.tree(k - 1, child, init0, false)?;
         let (delta, u1) = here.split_at_mut(h);
         {
             let (t, ab) = child.split_at_mut(h);
@@ -214,7 +332,7 @@ impl Walk<'_> {
                 }
             }
         }
-        self.tree(k - 1, child, false, noout);
+        self.tree(k - 1, child, false, noout)?;
         if !noout {
             let (u0, other) = child.split_at_mut(h);
             for (u, &d) in u0.iter_mut().zip(delta.iter()) {
@@ -223,17 +341,31 @@ impl Walk<'_> {
             other.copy_from_slice(u1);
             xpoly::merge_fft(k, here, u0, other);
         }
+        Ok(())
     }
 }
 
-pub(crate) fn sample(right: bool, rng: &mut Shake256, dz: &mut [i16; 512], tmp: &mut [Rx; 1024]) {
+/// Sample one half of the basis. `tmp[512..768]` holds the root metric
+/// (FFT of the Gram polynomial); for the left half `tmp[..512]` holds the
+/// target. On `Err` the contents of `dz` and `tmp` are unspecified and the
+/// attempt must not produce a signature.
+pub(crate) fn sample(
+    right: bool,
+    rng: &mut Shake256,
+    dz: &mut [i16; 512],
+    tmp: &mut [Rx; 1024],
+) -> Result<(), Fault> {
+    if !metric_ok(&tmp[512..768]) {
+        return Err(Fault::Key);
+    }
     Walk {
         rng,
         dz,
         off: 256,
         right,
+        guard: true,
     }
-    .tree(9, tmp, right, !right);
+    .tree(9, tmp, right, !right)
 }
 
 #[cfg(test)]
@@ -278,6 +410,8 @@ mod tests {
             expm_p63(LOG2.frac() - 1, 0xc19fe3e6a3a29b24),
             0x3067f8f9a8e8ab99
         );
+        // x = 64 is outside the sampler domain (x < 62): capped shift only.
+        #[cfg(not(feature = "audit"))]
         assert_eq!(ber_threshold(Rx::of(64), u64::MAX), 1);
         let t = 0x123456789abcdef0u64;
         for n in 0..8 {
@@ -302,6 +436,124 @@ mod tests {
     }
 
     #[test]
+    fn proposal_matches_model() {
+        // Same public inputs and digest as proofs/vectors.py: the integer
+        // model analysed in NUMERICS.md section 2 and this code agree on
+        // every threshold (4104 scales x 38 proposals, domain corners
+        // included). With `--features audit` the reduction and FACCT
+        // range assertions run on all of them.
+        let mut stream = Shake256::new();
+        stream.inject(b"falcon-fx512/sampler-model/v1");
+        stream.flip();
+        let mut digest = Shake256::new();
+        let mut one = |r: u64, s: u64| {
+            let sc = Scale::new(Rx::words(s as u32, (s >> 32) as u32, 0));
+            let r = Rx::words(r as u32, (r >> 32) as u32, 0);
+            for b in 0..2 {
+                for z0 in 0..19 {
+                    let (z, t) = proposal(b, z0, r, sc);
+                    digest.inject(&z.to_le_bytes());
+                    digest.inject(&t.to_le_bytes());
+                }
+            }
+        };
+        for _ in 0..4096 {
+            let mut buf = [0; 16];
+            stream.extract(&mut buf);
+            let r = u64::from_le_bytes(buf[..8].try_into().unwrap());
+            let s = u64::from_le_bytes(buf[8..].try_into().unwrap());
+            one(r, ISIGMA_LO + s % (ISIGMA_HI - ISIGMA_LO + 1));
+        }
+        for s in [ISIGMA_LO, ISIGMA_HI] {
+            for r in [0, 1, 1 << 63, u64::MAX] {
+                one(r, s);
+            }
+        }
+        digest.flip();
+        let mut out = [0; 32];
+        digest.extract(&mut out);
+        assert_eq!(
+            out,
+            [
+                0x5b, 0x04, 0xd6, 0x61, 0xd6, 0xa0, 0x70, 0x33, 0x1f, 0xf7, 0x99, 0xff, 0xfd, 0xf2,
+                0xe1, 0x54, 0x42, 0xde, 0x85, 0x83, 0x5f, 0xf8, 0x36, 0x03, 0x0d, 0x6a, 0x82, 0xd0,
+                0xbd, 0x2b, 0x2e, 0xdc
+            ]
+        );
+    }
+
+    #[test]
+    fn reduction_never_wraps_near_multiples_of_log2() {
+        // NUMERICS.md 2.2: for 0 <= x < 62 the reduced argument is in
+        // [0, LOG2 + 2 ulp]. Probe every multiple of the stored LOG2 and
+        // its neighbours; a negative remainder would wrap `frac()`.
+        let ulp = Rx::words(1, 0, 0);
+        for k in 0..90 {
+            let base = Rx::of(k) * LOG2;
+            for d in -3i32..=3 {
+                let mut x = base;
+                for _ in 0..d.abs() {
+                    x = if d < 0 { x - ulp } else { x + ulp };
+                }
+                if x.floor() < 0 {
+                    continue;
+                }
+                let si = (x * INV_LOG2).floor();
+                let r = x - Rx::of(si) * LOG2;
+                assert!((0..=89).contains(&si));
+                assert!(r.floor() == 0 && r.frac() <= LOG2.frac() + 2, "k={k} d={d}");
+            }
+        }
+    }
+
+    #[test]
+    fn guards_fail_closed() {
+        let lo = Rx::of(512);
+        let hi = Rx::words(u32::MAX, u32::MAX, (1 << 18) - 1);
+        assert!(metric_ok(&[lo, hi, Rx::of(12289)]));
+        for bad in [
+            Rx::words(u32::MAX, u32::MAX, 511),
+            Rx::of(1 << 18),
+            Rx::ZERO,
+            Rx::of(-1),
+            Rx::of(i32::MIN),
+            Rx::of(i32::MAX),
+        ] {
+            assert!(!metric_ok(&[lo, bad, hi]));
+        }
+        // A root metric outside the range is refused before any draw.
+        let mut rng = Shake256::new();
+        rng.flip();
+        let mut dz = [0; 512];
+        let mut tmp = [Rx::ZERO; 1024];
+        assert_eq!(sample(true, &mut rng, &mut dz, &mut tmp), Err(Fault::Key));
+        // In-range metrics whose leaves are outside the sqrt domain: a
+        // flat Gram value of 600 gives left leaves of 600.
+        for x in &mut tmp[512..768] {
+            *x = Rx::of(600);
+        }
+        assert_eq!(sample(false, &mut rng, &mut dz, &mut tmp), Err(Fault::Key));
+        // Flat q: every leaf is q and sigma is in the domain; a target far
+        // outside the i16 range trips the center guard instead.
+        let mut tmp = [Rx::ZERO; 1024];
+        for x in &mut tmp[512..768] {
+            *x = Rx::of(12289);
+        }
+        for x in &mut tmp[..256] {
+            *x = Rx::of(40000);
+        }
+        assert_eq!(sample(false, &mut rng, &mut dz, &mut tmp), Err(Fault::Center));
+        // The same tree with a zero target samples normally.
+        let mut tmp = [Rx::ZERO; 1024];
+        for x in &mut tmp[512..768] {
+            *x = Rx::of(12289);
+        }
+        assert_eq!(sample(false, &mut rng, &mut dz, &mut tmp), Ok(()));
+        assert!(dz.iter().all(|&z| (-19..=19).contains(&z)));
+    }
+
+    #[test]
+    #[cfg(not(feature = "audit"))]
     fn both_subtree_transcripts() {
         // Direct differential vectors for x_ffsamp_fft_{left,right} on
         // synthetic FFT inputs. Pinned C logs LE16(dz), then LE96(u) iff
@@ -331,7 +583,17 @@ mod tests {
             for i in 0..256 {
                 tmp[512 + i] = Rx::words(0x90807060, 0x50403020, 12000 + (37 * i % 1500) as u32);
             }
-            sample(right, &mut rng, &mut dz, &mut tmp);
+            // Synthetic metrics are outside the certified ranges: the
+            // guards are bypassed to keep this C differential vector.
+            Walk {
+                rng: &mut rng,
+                dz: &mut dz,
+                off: 256,
+                right,
+                guard: false,
+            }
+            .tree(9, &mut tmp, right, !right)
+            .unwrap();
             let mut d = Shake256::new();
             for z in dz {
                 d.inject(&z.to_le_bytes());

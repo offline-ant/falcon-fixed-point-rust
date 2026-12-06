@@ -4,3 +4,8 @@ version = "0.0.0"
 edition = "2021"
 license = "Unlicense"
 publish = false
+
+[features]
+# Test-only: panic on any Q32.64 operation outside its analysed range.
+# Never enable in a signer.
+audit = []

@@ -18,9 +18,18 @@ from iv import I, log2_up
 
 U = fx.U
 u = Fr(1, U)
-# Sampler input domain; the same integers guard the Rust leaf (sampler.rs).
-ISIGMA_LO = 10544158912532379703  # floor(0.5716 * 2^64)
-ISIGMA_HI = 14435868509762883808  # floor(0.78257 * 2^64)
+
+
+def _rust_const(name):
+    import re
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "src/sampler.rs").read_text()
+    return int(re.search(r"const %s: u64 = (\d+);" % name, src).group(1))
+
+
+# Sampler input domain: the integers that guard the Rust leaf (sampler.rs).
+ISIGMA_LO = _rust_const("ISIGMA_LO")  # floor(0.5716 * 2^64)
+ISIGMA_HI = _rust_const("ISIGMA_HI")  # floor(0.78257 * 2^64)
 SIGMA0 = Fr(18205, 10000)
 C0R = 1 / (2 * SIGMA0 * SIGMA0)  # exact 1/(2 sigma0^2)
 
