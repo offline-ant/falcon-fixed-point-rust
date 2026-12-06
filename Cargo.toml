@@ -6,6 +6,9 @@ license = "Unlicense"
 publish = false
 
 [features]
+default = ["standalone"]
+standalone = []
+alloc = []
 # Test-only: panic on any Q32.64 operation outside its analysed range.
 # Never enable in a signer.
 audit = []

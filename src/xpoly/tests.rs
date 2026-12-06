@@ -2,18 +2,18 @@
 //! unmodified sign_xpoly.c at the pinned revision, compared at all supported
 //! depths (including split, special degree-4 merge, LDL, reciprocal paths).
 use super::*;
-use crate::shake::Shake256;
+use crate::shake::{ReferenceShake256, Shake256};
 
-fn emit(hash: &mut Shake256, a: &[Rx]) {
+fn emit(hash: &mut ReferenceShake256, a: &[Rx]) {
     for &v in a {
-        hash.inject(&v.frac().to_le_bytes());
-        hash.inject(&v.floor().to_le_bytes());
+        hash.absorb(&v.frac().to_le_bytes());
+        hash.absorb(&v.floor().to_le_bytes());
     }
 }
 
 #[test]
 fn pinned_intermediates() {
-    let mut hash = Shake256::new();
+    let mut hash = ReferenceShake256::new();
     for k in 1..=9 {
         let n = 1 << k;
         let h = n / 2;
@@ -66,9 +66,9 @@ fn pinned_intermediates() {
             emit(&mut hash, &w[..n]);
         }
     }
-    hash.flip();
+
     let mut out = [0; 32];
-    hash.extract(&mut out);
+    hash.squeeze(&mut out);
     assert_eq!(out, EXPECTED);
 }
 const EXPECTED: [u8; 32] = [

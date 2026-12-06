@@ -6,8 +6,9 @@ checked sampler, range and per-key precision bounds are in
 [ASSURANCE.md](ASSURANCE.md); not qualified for deployment.** This is an experimental, standalone
 `no_std` library for the standard (dynamic-tree) 512 signer of
 [c-fn-dsa-fx32.64](https://github.com/pornin/c-fn-dsa-fx32.64/tree/10e9c031bce4705965305bb7e5923f8cd8e286e5).
-No FFI, allocator, system RNG, floating-point signer, SIMD dispatch or Cargo
-dependencies. `#![forbid(unsafe_code)]` applies to the whole library.
+No FFI, system RNG, floating-point signer, SIMD dispatch or Cargo dependencies.
+Heap allocation is optional. Only `src/wipe.rs` uses unsafe Rust, for volatile
+erasure and direct scratch allocation.
 Not a claim of FIPS 206 conformance.
 
 This implementation and its qualification tests were prepared with AI assistance (OpenAI GPT-6.2 Astra), independently of the AI-assisted [C research fork](https://github.com/offline-ant/falcon-fixed-point-c). No human security review is implied.
@@ -20,10 +21,21 @@ sign(sk: &[u8; 1345], ctx: &[u8], msg: &[u8], draw: &[u8], out: &mut [u8; 666]) 
 verify(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool;
 ```
 
-`try_sign` returns the reason for a refusal (`SignError::{Context, Key, Range,
-Rejected}`); `try_sign_with` and `keygen_with` take caller-provided
-`SignScratch`/`KeygenScratch` working memory (const-constructible, so it
-can be static instead of ~35 KiB / ~27 KiB of stack).
+The default `standalone` feature provides these calls and `try_sign`, which
+returns `SignError::{Context, Key, Range, Rejected}` on refusal. To share a
+SHAKE256 implementation, disable default features and implement [`Shake256`](src/shake.rs):
+`new()` starts an independent empty stream, `absorb` appends bytes, and
+`squeeze` finalizes on first use and then reads successive bytes. The backend
+wipes its state on drop. The reference permutation is compiled only for
+`standalone` (as `ReferenceShake256`) or unit tests. Both paths use one signer.
+
+For backend `H`, call `keygen_with::<H>(&mut scratch, seed, sk, pk)`,
+`try_sign_with::<H>(&mut scratch, sk, ctx, msg, draw, out)` and
+`verify_with::<H>(pk, ctx, msg, sig)`. `KeygenScratch` and `SignScratch`
+have `const fn new()` for caller-owned storage. With `features = ["alloc"]`
+each also has `try_boxed() -> Option<Box<Self>>`: one zeroed allocation at
+its final address, no scratch-sized stack temporary; `None` means allocation
+failed. Verification does not allocate.
 
 Only raw messages, contexts of 0–255 **bytes** and canonical degree-512
 encodings. SHAKE256 absorbs seed/draw bytes as supplied; there is no ambient
@@ -85,6 +97,7 @@ From this directory, using only existing tools/cache:
 
 ```sh
 timeout 55 cargo test --frozen --release
+timeout 55 cargo test --frozen --release --features alloc   # allocation refusal and full scrub
 timeout 55 cargo test --frozen --release --features audit   # Q32.64 range audit
 proofs/run.sh                                               # checked bounds
 env RUSTFLAGS='-C overflow-checks=yes' timeout 55 cargo test --frozen --release
@@ -104,7 +117,7 @@ network, board access or Lace changes are needed.
 - [`src/keygen/`](src/keygen/PROVENANCE.md): scalar NTRU solver, its 32.32
   fixed-point transform, and mod-q ring code from Thomas Pornin's cached
   `fn-dsa-kgen`/`fn-dsa-comm` 0.4.0, adapted to local modules. `src/wire.rs`
-  and the Keccak permutation in `src/shake.rs` derive from that same
+  and the standalone Keccak permutation in `src/shake/reference.rs` derive from that same
   `fn-dsa-comm` revision. No historical signing crate is used in the
   implementation. Our outer keygen and last-coefficient parity retry follow
   pinned `kgen.c`/`kgen_gauss.c`.
@@ -172,21 +185,16 @@ of widened multiplies, shifts and helper calls on each target. Repeated
 measurements of deterministic operations on the same secret are especially
 relevant. No timing, EM/power, fault or physical-hardware qualification.
 
-**Memory and failure.** No dynamic allocation, OS entropy or host imports
-are required. The wasm32 matrix module ran with no imports and a 1 MiB
-configured stack. In this release build, `scripts/frames.sh` shows **function
-frames alone** of 24,800 bytes (keygen), 33,232 bytes (sign), 4,240 bytes
-(verify); with `*_with` the scratch is the caller's and those frames are
-small. Nested frames, callers and toolchain options matter. These are
-not stack high-water bounds. Stack exhaustion may abort/trap, not return
-false. The main signing and keygen work buffers live in caller-placeable
-scratch structures overwritten before normal return and on drop,
-and SHAKE states are overwritten on drop; in this wasm build the stores are
-present (`evidence/astra-matrix.txt`). This is best effort in safe Rust:
-there is **no guaranteed erasure**, and compiler copies in registers, spill
-slots or leaf-function frames (e.g. Keccak) are not all reached. The caller owns and
-must protect its seeds, key and draw; wiping caller storage alone does not
-wipe those temporaries. No allocator in the library is not an erasure or
-small-device suitability claim. Native ARM hardware, board stack, integrated
-Lace WASM, compiler-level leakage, and independent security review are open.
+**Memory and failure.** Both scratch types contain integer arrays. Before
+return (including signing refusal), on unwind and on drop, volatile stores clear the
+entire scratch, padding included. Streams live outside scratch; each attempt
+creates a fresh stream and drops it on every exit. The caller owns its seeds,
+draw, keys and output. Volatile erasure does not reach compiler copies, ABI
+spills, registers or dead frames; an abort or trap can bypass cleanup.
+
+No OS entropy, heap or host imports are required. Stack exhaustion may abort
+rather than return false. See [ASSURANCE §5](ASSURANCE.md#5-implementation-evidence-and-remaining-decisions)
+for the measured standalone stack at the assurance checkpoint, not a budget
+for a new integration or toolchain. Native ARM hardware, board stack,
+compiler-level leakage and independent security review remain open.
 **Do not provision or freeze this signer on the basis of these results.**

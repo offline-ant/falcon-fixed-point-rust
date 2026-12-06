@@ -1,3 +1,5 @@
+#![cfg(feature = "standalone")]
+
 #[path = "tools/check.rs"]
 mod check;
 
@@ -52,7 +54,15 @@ fn reusable_scratch_matches_c_after_retry() {
         (&ctx[..], &msg[..], &edges[666..]),
         (&[][..], &[][..], &edges[..666]),
     ] {
-        falcon_fx512::try_sign_with(&mut scratch, sk, c, m, &draw, &mut sig).unwrap();
+        falcon_fx512::try_sign_with::<falcon_fx512::ReferenceShake256>(
+            &mut scratch,
+            sk,
+            c,
+            m,
+            &draw,
+            &mut sig,
+        )
+        .unwrap();
         assert_eq!(sig.as_slice(), expected);
     }
 }

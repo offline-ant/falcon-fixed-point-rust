@@ -8,7 +8,9 @@ mod poly;
 mod vect;
 mod zint31;
 
-use crate::{shake::Shake256, wipe::scrub, wire::encode_key};
+#[cfg(any(feature = "standalone", test))]
+use crate::shake::ReferenceShake256;
+use crate::{shake::Shake256, wire::encode_key};
 
 const N: usize = 512;
 const LOGN: u32 = 9;
@@ -18,13 +20,14 @@ const CDT: [u16; 17] = [
 
 // Draw an odd-parity polynomial from the same SHAKE stream as C kgen_gauss.c.
 // Only the last coefficient is retried when parity is wrong.
-fn sample(rng: &mut Shake256, p: &mut [i8; N]) {
+fn sample(rng: &mut impl Shake256, p: &mut [i8; N]) {
     let mut parity = 0;
     for (i, dst) in p.iter_mut().enumerate() {
         loop {
             let mut buf = [0; 2];
-            rng.extract(&mut buf);
+            rng.squeeze(&mut buf);
             let u = u16::from_le_bytes(buf);
+            crate::wipe::scrub(&mut buf);
             let v = u >> 1;
             let mag: i16 = CDT.iter().map(|&threshold| i16::from(v < threshold)).sum();
             let mask = -((u & 1) as i16);
@@ -39,13 +42,12 @@ fn sample(rng: &mut Shake256, p: &mut [i8; N]) {
     }
 }
 
-/// Caller-provided working memory for [`keygen_with`] (about 27 KiB). It
+/// Caller-provided working memory for [`keygen_with`]. It
 /// holds every candidate (f, g, F, G) and the solver workspace, carries no
-/// state between calls and is scrubbed (best effort, see `wipe.rs`) before
+/// state between calls and is scrubbed before
 /// each return and when dropped.
 #[allow(non_snake_case)]
 pub struct KeygenScratch {
-    rng: Shake256,
     f: [i8; N],
     g: [i8; N],
     F: [i8; N],
@@ -60,7 +62,6 @@ impl KeygenScratch {
     /// Zero-initialized scratch (usable in a `static`).
     pub const fn new() -> Self {
         Self {
-            rng: Shake256::new(),
             f: [0; N],
             g: [0; N],
             F: [0; N],
@@ -71,29 +72,11 @@ impl KeygenScratch {
             tx: [fxp::FXR::ZERO; 5 * N / 2],
         }
     }
-
-    fn wipe(&mut self) {
-        self.rng.restart();
-        scrub(&mut self.f);
-        scrub(&mut self.g);
-        scrub(&mut self.F);
-        scrub(&mut self.G);
-        scrub(&mut self.h);
-        scrub(&mut self.t16);
-        scrub(&mut self.t32);
-        scrub(&mut self.tx);
-    }
 }
 
 impl Default for KeygenScratch {
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl Drop for KeygenScratch {
-    fn drop(&mut self) {
-        self.wipe();
     }
 }
 
@@ -103,49 +86,57 @@ impl Drop for KeygenScratch {
 /// the same SHAKE stream, including when a candidate f is not invertible and
 /// no g has yet been drawn. The rejection loop has no fixed worst-case time.
 /// The workspace is on the stack; see [`keygen_with`] to place it elsewhere.
+#[cfg(any(feature = "standalone", test))]
 pub fn keygen(seed: &[u8], sk: &mut [u8; 1345], pk: &mut [u8; 897]) {
     let mut scratch = KeygenScratch::new();
-    keygen_with(&mut scratch, seed, sk, pk);
+    keygen_with::<ReferenceShake256>(&mut scratch, seed, sk, pk);
 }
 
-/// [`keygen`] with caller-provided working memory, scrubbed before return.
+/// Generate a key with caller-provided working memory and SHAKE256 backend.
+/// Scratch is scrubbed before return.
 /// `sk` and `pk` are written only once, with the accepted key.
-pub fn keygen_with(ws: &mut KeygenScratch, seed: &[u8], sk: &mut [u8; 1345], pk: &mut [u8; 897]) {
-    ws.rng.restart();
-    ws.rng.inject(seed);
-    ws.rng.flip();
-    loop {
-        sample(&mut ws.rng, &mut ws.f);
-        if !mq::mqpoly_small_is_invertible(LOGN, &ws.f, &mut ws.t16) {
-            continue;
+pub fn keygen_with<H: Shake256>(
+    ws: &mut KeygenScratch,
+    seed: &[u8],
+    sk: &mut [u8; 1345],
+    pk: &mut [u8; 897],
+) {
+    ws.with_wipe(|ws| {
+        let mut rng = H::new();
+        rng.absorb(seed);
+
+        loop {
+            sample(&mut rng, &mut ws.f);
+            if !mq::mqpoly_small_is_invertible(LOGN, &ws.f, &mut ws.t16) {
+                continue;
+            }
+            sample(&mut rng, &mut ws.g);
+            // Both samplers yield [-17,17]: at most 2*512*17^2 fits in u32.
+            let sn: u32 = (ws.f.iter().chain(&ws.g))
+                .map(|&x| i32::from(x).pow(2) as u32)
+                .sum();
+            if sn >= 16823 || !ntru::check_ortho_norm(LOGN, &ws.f, &ws.g, &mut ws.tx) {
+                continue;
+            }
+            if !ntru::solve_NTRU(
+                LOGN,
+                &ws.f,
+                &ws.g,
+                &mut ws.F,
+                &mut ws.G,
+                &mut ws.t32,
+                &mut ws.tx,
+            ) {
+                continue;
+            }
+            if !crate::certificate::accepts([&ws.f, &ws.g, &ws.F, &ws.G]) {
+                continue;
+            }
+            mq::mqpoly_div_small_nttx(LOGN, &ws.f, &ws.g, &mut ws.h, &mut ws.t16);
+            encode_key::<H>(&ws.f, &ws.g, &ws.F, &ws.h, sk, pk);
+            break;
         }
-        sample(&mut ws.rng, &mut ws.g);
-        // Both samplers yield [-17,17]: at most 2*512*17^2 fits in u32.
-        let sn: u32 = (ws.f.iter().chain(&ws.g))
-            .map(|&x| i32::from(x).pow(2) as u32)
-            .sum();
-        if sn >= 16823 || !ntru::check_ortho_norm(LOGN, &ws.f, &ws.g, &mut ws.tx) {
-            continue;
-        }
-        if !ntru::solve_NTRU(
-            LOGN,
-            &ws.f,
-            &ws.g,
-            &mut ws.F,
-            &mut ws.G,
-            &mut ws.t32,
-            &mut ws.tx,
-        ) {
-            continue;
-        }
-        if !crate::certificate::accepts([&ws.f, &ws.g, &ws.F, &ws.G]) {
-            continue;
-        }
-        mq::mqpoly_div_small_nttx(LOGN, &ws.f, &ws.g, &mut ws.h, &mut ws.t16);
-        encode_key(&ws.f, &ws.g, &ws.F, &ws.h, sk, pk);
-        break;
-    }
-    ws.wipe();
+    });
 }
 
 #[cfg(test)]
@@ -156,7 +147,10 @@ mod tests {
     fn full_upstream_public_test_keypair() {
         let mut seed = [0; 32];
         let label = "lace-🖧/key/Q/falcon".as_bytes();
-        crate::shake::hash(&[&[label.len() as u8], label, &[0; 32]], &mut seed);
+        crate::shake::hash::<ReferenceShake256>(
+            &[&[label.len() as u8], label, &[0; 32]],
+            &mut seed,
+        );
         let expected = &include_bytes!("../tests/vectors/master00.kat")[32..2274];
         let mut sk = [0; 1345];
         let mut pk = [0; 897];

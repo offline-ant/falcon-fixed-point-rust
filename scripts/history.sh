@@ -20,7 +20,7 @@ clang -O2 -fno-strict-aliasing -I"$src" -DFNDSA_STATS=1 -DFNDSA_RNG_GETENTROPY=0
       -Wl,--wrap=fndsa_rx_div_spec,--wrap=fndsa_rx_sqrt_spec -o coracle
 # The probe also enables the Q32.64 range audit (panics on any overflow).
 rustc -A dead_code -A unexpected_cfgs --edition 2021 -O -C overflow-checks=yes \
-      --cfg 'feature="audit"' src/main.rs -o rtrace
+      --cfg 'feature="standalone"' --cfg 'feature="audit"' src/main.rs -o rtrace
 timeout 55 ./coracle > c.bin
 timeout 55 ./rtrace > rust.bin
 cmp c.bin rust.bin

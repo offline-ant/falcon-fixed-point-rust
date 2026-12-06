@@ -24,14 +24,14 @@ if "i32.rem_u" in challenge or "i64.const 349497" not in challenge:
     raise SystemExit("reinspect: challenge reduction changed or moved")
 print("WASM: challenge uses reciprocal 349497 instead of i32.rem_u")
 div = body("Rx8div_spec")
-sign = body("9core_sign13try_sign_with")
+sign = body("9core_sign8try_sign>")
 if re.search(r"call [^\n]*<__(ashl|ashr|lshr)ti3>", div):
     raise SystemExit("reinspect: wide shift helper in division")
 if "i32.rem_s" in sign or sign.count("i64.const 3817541593") != 3:
     raise SystemExit("reinspect: centered q' reduction changed or moved")
-print("WASM: three reciprocal reduction sites; no i32.rem_s in try_sign_with")
+print("WASM: three reciprocal reduction sites; no i32.rem_s in try_sign")
 print("WASM: no wide shift helper call in div_spec; __multi3 calls:", div.count("<__multi3>"))
 print("WASM: Keccak process references __stack_pointer:", "__stack_pointer" in body("KeccakState7process"))
-print("WASM: memory.fill instructions in SignScratch::wipe:", body("SignScratch4wipe").count("memory.fill"))
+print("WASM: i32.store8 sites in try_sign (including inlined wipes):", sign.count("i32.store8"))
 print("Review branches, loop operands, addresses and stores in listings/. See TIMING.md.")
 PY

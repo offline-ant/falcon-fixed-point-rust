@@ -172,8 +172,8 @@ const BUFFER: usize = 2 * BLOCK + WINDOW - 2;
 /// The *logical* cursor across both walks. The underlying XOF is read ahead;
 /// never resume it directly after a walk. Each retry starts a new XOF.
 /// Neither addresses within this window nor refill timing are public.
-pub(crate) struct Stream<'a> {
-    xof: &'a mut Shake256,
+pub(crate) struct Stream<'a, H: Shake256> {
+    xof: &'a mut H,
     buf: [u8; BUFFER],
     // Minimum commitment: 10 proposal bytes and one comparison byte.
     pos: usize,
@@ -181,8 +181,8 @@ pub(crate) struct Stream<'a> {
     extra: usize,
 }
 
-impl<'a> Stream<'a> {
-    pub(crate) fn new(xof: &'a mut Shake256) -> Self {
+impl<'a, H: Shake256> Stream<'a, H> {
+    pub(crate) fn new(xof: &'a mut H) -> Self {
         Self {
             xof,
             buf: [0; BUFFER],
@@ -194,7 +194,7 @@ impl<'a> Stream<'a> {
 
     fn refill(&mut self) {
         self.buf.copy_within(BLOCK.., 0);
-        self.xof.extract(&mut self.buf[BUFFER - BLOCK..]);
+        self.xof.squeeze(&mut self.buf[BUFFER - BLOCK..]);
     }
 
     fn window(&mut self) -> &[u8; WINDOW] {
@@ -203,7 +203,7 @@ impl<'a> Stream<'a> {
         // catch-up refill, never a shortage/retry. Both can be due at once.
         if self.pos >= BLOCK {
             if self.pos == 2 * BLOCK {
-                self.xof.extract(&mut self.buf);
+                self.xof.squeeze(&mut self.buf);
                 self.pos = 0;
             } else {
                 self.refill();
@@ -224,12 +224,11 @@ impl<'a> Stream<'a> {
     }
 }
 
-impl Drop for Stream<'_> {
+impl<H: Shake256> Drop for Stream<'_, H> {
     fn drop(&mut self) {
         crate::wipe::scrub(&mut self.buf);
-        self.pos = 0;
-        self.extra = 0;
-        core::hint::black_box((&self.pos, &self.extra));
+        crate::wipe::scrub(core::slice::from_mut(&mut self.pos));
+        crate::wipe::scrub(core::slice::from_mut(&mut self.extra));
     }
 }
 
@@ -267,7 +266,7 @@ fn proposal(b: i32, z0: i32, r: Rx, sc: Scale) -> (i32, u64) {
 
 // Caller guarantees |floor(mu)| <= CENTER_MAX and isigma in the guarded
 // domain. The loop has no deterministic iteration bound.
-fn next(rng: &mut Stream, mu: Rx, isigma: Rx) -> i32 {
+fn next(rng: &mut Stream<'_, impl Shake256>, mu: Rx, isigma: Rx) -> i32 {
     let s = mu.floor();
     let r = mu - Rx::of(s);
     let sc = Scale::new(isigma);
@@ -285,8 +284,8 @@ fn next(rng: &mut Stream, mu: Rx, isigma: Rx) -> i32 {
     }
 }
 
-struct Walk<'a, 'x> {
-    rng: &'a mut Stream<'x>,
+struct Walk<'a, 'x, H: Shake256> {
+    rng: &'a mut Stream<'x, H>,
     dz: &'a mut [i16; 512],
     off: u16,
     right: bool,
@@ -294,7 +293,7 @@ struct Walk<'a, 'x> {
     guard: bool,
 }
 
-impl Walk<'_, '_> {
+impl<H: Shake256> Walk<'_, '_, H> {
     // Keep leaf arithmetic spills out of every level of the recursive walk.
     #[inline(never)]
     fn leaf(&mut self, tmp: &mut [Rx], init0: bool, noout: bool) -> Result<(), Fault> {
@@ -413,7 +412,7 @@ impl Walk<'_, '_> {
 /// attempt must not produce a signature.
 pub(crate) fn sample(
     right: bool,
-    rng: &mut Stream,
+    rng: &mut Stream<'_, impl Shake256>,
     dz: &mut [i16; 512],
     tmp: &mut [Rx; 1024],
 ) -> Result<(), Fault> {
@@ -433,6 +432,7 @@ pub(crate) fn sample(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shake::ReferenceShake256;
 
     #[test]
     fn gaussian_strict_boundaries() {
@@ -482,14 +482,14 @@ mod tests {
         // Force every mismatch position and equality at every refill offset.
         // Compare both the decision and the following logical proposal bytes.
         for start in 0..=2 * BLOCK {
-            let mut reference = Shake256::new();
-            reference.flip();
+            let mut reference = ReferenceShake256::new();
+
             let mut data = [0; 2 * BLOCK + 2 * WINDOW];
-            reference.extract(&mut data);
+            reference.squeeze(&mut data);
             for k in 0..=8 {
                 for bit in [1, 128] {
-                    let mut xof = Shake256::new();
-                    xof.flip();
+                    let mut xof = ReferenceShake256::new();
+
                     let mut rng = Stream::new(&mut xof);
                     for _ in 0..start {
                         rng.window();
@@ -527,12 +527,12 @@ mod tests {
     fn scheduled_and_catch_up_refills() {
         // Maximal commitments force repeated catch-ups; interleave small
         // ones. Compare every window, including when both counters wrap.
-        let mut xof = Shake256::new();
-        xof.flip();
+        let mut xof = ReferenceShake256::new();
+
         let mut expected = [0; 18 * 512];
-        xof.extract(&mut expected);
-        let mut xof = Shake256::new();
-        xof.flip();
+        xof.squeeze(&mut expected);
+        let mut xof = ReferenceShake256::new();
+
         let mut stream = Stream::new(&mut xof);
         let mut offset = 0;
         let mut both = false;
@@ -556,24 +556,24 @@ mod tests {
         // every threshold (4104 scales x 38 proposals, domain corners
         // included). With `--features audit` the reduction and FACCT
         // range assertions run on all of them.
-        let mut stream = Shake256::new();
-        stream.inject(b"falcon-fx512/sampler-model/v1");
-        stream.flip();
-        let mut digest = Shake256::new();
+        let mut stream = ReferenceShake256::new();
+        stream.absorb(b"falcon-fx512/sampler-model/v1");
+
+        let mut digest = ReferenceShake256::new();
         let mut one = |r: u64, s: u64| {
             let sc = Scale::new(Rx::words(s as u32, (s >> 32) as u32, 0));
             let r = Rx::words(r as u32, (r >> 32) as u32, 0);
             for b in 0..2 {
                 for z0 in 0..19 {
                     let (z, t) = proposal(b, z0, r, sc);
-                    digest.inject(&z.to_le_bytes());
-                    digest.inject(&t.to_le_bytes());
+                    digest.absorb(&z.to_le_bytes());
+                    digest.absorb(&t.to_le_bytes());
                 }
             }
         };
         for _ in 0..4096 {
             let mut buf = [0; 16];
-            stream.extract(&mut buf);
+            stream.squeeze(&mut buf);
             let r = u64::from_le_bytes(buf[..8].try_into().unwrap());
             let s = u64::from_le_bytes(buf[8..].try_into().unwrap());
             one(r, ISIGMA_LO + s % (ISIGMA_HI - ISIGMA_LO + 1));
@@ -583,9 +583,9 @@ mod tests {
                 one(r, s);
             }
         }
-        digest.flip();
+
         let mut out = [0; 32];
-        digest.extract(&mut out);
+        digest.squeeze(&mut out);
         assert_eq!(
             out,
             [
@@ -636,8 +636,8 @@ mod tests {
             assert!(!metric_ok(&[lo, bad, hi]));
         }
         // A root metric outside the range is refused before any draw.
-        let mut rng = Shake256::new();
-        rng.flip();
+        let mut rng = ReferenceShake256::new();
+
         let mut rng = Stream::new(&mut rng);
         let mut dz = [0; 512];
         let mut tmp = [Rx::ZERO; 1024];
@@ -689,9 +689,9 @@ mod tests {
             ],
         ];
         for right in [false, true] {
-            let mut rng = Shake256::new();
-            rng.inject(b"sampler tree/512");
-            rng.flip();
+            let mut rng = ReferenceShake256::new();
+            rng.absorb(b"sampler tree/512");
+
             let mut rng = Stream::new(&mut rng);
             let mut dz = [0; 512];
             let mut tmp = [Rx::ZERO; 1024];
@@ -713,14 +713,14 @@ mod tests {
             }
             .tree(9, &mut tmp, right, !right)
             .unwrap();
-            let mut d = Shake256::new();
+            let mut d = ReferenceShake256::new();
             for z in dz {
-                d.inject(&z.to_le_bytes());
+                d.absorb(&z.to_le_bytes());
             }
             if right {
                 for x in &tmp[..512] {
-                    d.inject(&x.frac().to_le_bytes());
-                    d.inject(&x.floor().to_le_bytes());
+                    d.absorb(&x.frac().to_le_bytes());
+                    d.absorb(&x.floor().to_le_bytes());
                 }
             }
             let mut buf = [0; 32];
@@ -728,9 +728,9 @@ mod tests {
                 *b = rng.window()[0];
                 rng.pos += 1;
             }
-            d.inject(&buf);
-            d.flip();
-            d.extract(&mut buf);
+            d.absorb(&buf);
+
+            d.squeeze(&mut buf);
             assert_eq!(buf, DIGEST[right as usize]);
         }
     }
@@ -739,15 +739,15 @@ mod tests {
         // First sixteen KAT_SAMPLER_512_{MU,INVSIGMA,OUT} tuples from
         // test_fndsa.c, with FPR mantissas and scaling shifts converted
         // directly into fixed-point (64 + binary exponent). Public seed.
-        let mut rng = Shake256::new();
-        rng.inject(&[
+        let mut rng = ReferenceShake256::new();
+        rng.absorb(&[
             0x97, 0xE0, 0xA2, 0x37, 0x71, 0x24, 0x1D, 0x1D, 0x67, 0xD3, 0x20, 0xDC, 0x78, 0xB9,
             0x67, 0x13, 0xD6, 0xD2, 0x2A, 0x12, 0x13, 0xBB, 0xD7, 0x27, 0x1D, 0xA7, 0x89, 0x61,
             0xF4, 0x95, 0xD9, 0x7E, 0xFC, 0xDF, 0x61, 0x24, 0x83, 0x1C, 0x6F, 0xBD, 0x00,
         ]);
-        rng.flip();
+
         let mut nonce = [0; 40];
-        rng.extract(&mut nonce);
+        rng.squeeze(&mut nonce);
         assert_eq!(
             nonce,
             [

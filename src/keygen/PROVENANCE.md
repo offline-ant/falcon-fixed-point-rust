@@ -55,7 +55,7 @@ key-quality test**; use `c/CONTRACT.md` for the separate corrected gate.
 At HEAD, `crate::certificate::accepts` is applied to `(f,g,F,G)` after
 `solve_NTRU` and before constructing/encoding h. The caller-visible seeded
 API has no selector for the old rejection law. See the [main report](../../README.md)
-and the [shared contract](../../../c/CONTRACT.md). The master 00 baseline
+and the [shared contract](https://github.com/offline-ant/falcon-fixed-point-c/blob/945fa08dc67e7d153abb52adb6b902de62193cf4/CONTRACT.md). The master 00 baseline
 bytes are now a slice of `tests/vectors/master00.kat` rather than a second
 copy in the source directory. The public KAT for master 02 exercises a
 changed decision and continued stream.

@@ -1,5 +1,5 @@
 //! Whole-corpus throughput smoke test only; never time individual requests.
-use falcon_fx512::{try_sign_with, SignScratch};
+use falcon_fx512::{try_sign_with, ReferenceShake256, SignScratch};
 use std::time::Instant;
 
 const CORPUS: &[u8; 24 * 6702] = include_bytes!(env!("FALCON_KAT"));
@@ -21,7 +21,7 @@ fn main() {
     for pass in 0..6 {
         let start = Instant::now();
         for (&(sk, msg, draw, _), sig) in jobs.iter().zip(&mut out) {
-            try_sign_with(&mut ws, sk, CTX, msg, draw, sig).unwrap();
+            try_sign_with::<ReferenceShake256>(&mut ws, sk, CTX, msg, draw, sig).unwrap();
         }
         let elapsed = start.elapsed();
         for (&(_, _, _, expected), sig) in jobs.iter().zip(&out) {
