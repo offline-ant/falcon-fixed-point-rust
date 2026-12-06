@@ -6,6 +6,8 @@ signatures. Neither change makes the remaining proposal count, stream position
 or retry count public. The alternative below changes the deterministic
 mapping. It is an experiment, not a feature of this branch.
 
+**Compatible follow-up:** [ISOCHRONOUS.md](ISOCHRONOUS.md) replaces the 153-byte refill policy described below with a scheduled 288-byte window and bounds the joint ideal-stream work transcript. The earlier binary observations below are checkpoint-specific. The deployment hold is unchanged.
+
 ## Evidence from other signers and samplers
 
 Read-only sources; no code or dependencies imported:

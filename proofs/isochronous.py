@@ -64,8 +64,21 @@ def refill():
     print('Pr[catch-up refill in one attempt] < 2^-280')
 
 
+def example_budget():
+    # ISOCHRONOUS §4, in its private-tape + public challenge oracle model.
+    D, H = 4096, 2**40
+    M, L = 27*D, 27648*D
+    root = lambda x: I.of(x).sqrt().hif
+    B = (F(M, 2**280) + root(F(L, 2**90))
+         + F(L, 2**110) + root(F(D, 2**32)) + F(M, 2**958)
+         + root(F(M, 2**72)) + F(4*M*(H+M), 2**320))
+    assert 2*B < F(2, 1000)
+    print('at 4096 distinct requests and 2^40 external queries: ideal-model TV < 0.002')
+
+
 if __name__ == '__main__':
     if not __debug__:
         raise SystemExit('run without -O')
     rate()
     refill()
+    example_budget()

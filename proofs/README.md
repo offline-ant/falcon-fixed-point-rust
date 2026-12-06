@@ -10,6 +10,7 @@ derivations and limits are in [../NUMERICS.md](../NUMERICS.md).
 | `fxmodel.py` | Integer model of the Q32.64 primitives and of the sampler's accept/reject arithmetic. |
 | `vectors.py` | Digest of 155,952 model thresholds; must equal the one pinned in `src/sampler.rs` (`proposal_matches_model`). |
 | `samplerz.py` | Sampler-law bounds (NUMERICS 2). Reads the inverse-sigma guard constants from `src/sampler.rs`. |
+| `isochronous.py` | Unnormalized concrete acceptance, geometric-count KL, catch-up probability and ideal coset normalizer variation ([work model](../ISOCHRONOUS.md)). |
 | `Reduction.lean` | The integer argument-reduction lemma of NUMERICS 2.2. |
 | `ranges.py` | Range theorem under the run-time guards (NUMERICS 3). Reads guard constants and tables from `src/`. |
 | `graph.py` | Dual fixed-point/exact-interval port of the signing operation graph; every table entry is checked to be the nearest value of its defining formula. |
