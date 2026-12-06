@@ -1,0 +1,3 @@
+6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  c.bin
+6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  rust.bin
+24 public sk/challenge/center/inverse-sigma/sample histories match (1024 samples/signature)
