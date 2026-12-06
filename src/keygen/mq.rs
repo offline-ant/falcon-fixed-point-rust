@@ -96,7 +96,8 @@ const R2: u32 = 5664;
 /// Convert a polynomial with signed coefficients into a polynomial modulo q
 /// (external representation).
 ///
-/// The source values are assumed to be in the `[-q/2,+q/2]` range.
+/// The source values must be in (-q,q): negative values add q once,
+/// nonnegative values are already external representatives.
 pub fn mqpoly_signed_to_ext(logn: u32, v: &[i16], d: &mut [u16]) {
     for i in 0..(1usize << logn) {
         let x = (v[i] as i32) as u32;
@@ -343,19 +344,6 @@ pub fn mqpoly_sqnorm_binf(logn: u32, a: &[u16]) -> u32 {
         sat |= (B_INF + y) as u32;
     }
     s | (sat >> 31).wrapping_neg()
-}
-
-/// Get the square norm of a polynomial with signed integer coefficients.
-///
-/// This function assumes that the squared norm fits on 32 bits (this is
-/// guaranteed if `logn <= 10` and all coefficients are in `[-2047,+2047]`).
-pub fn signed_poly_sqnorm(logn: u32, a: &[i16]) -> u32 {
-    let mut s = 0;
-    for i in 0..(1usize << logn) {
-        let x = a[i] as i32;
-        s += (x * x) as u32;
-    }
-    s
 }
 
 // NTT factors: if rev10() is the bit-reversal function over 10 bits,

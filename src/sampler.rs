@@ -156,14 +156,54 @@ fn ber_threshold(x: Rx, ccs: u64) -> u64 {
     (y << 1).wrapping_sub(1) >> shift
 }
 
-fn lazy_lt(mut next_byte: impl FnMut() -> u8, threshold: u64) -> bool {
-    for t in threshold.to_be_bytes() {
-        let x = next_byte();
-        if x != t {
-            return x < t;
+// A proposal sees 10 CDT bytes followed by a big-endian comparison word.
+// A mismatch in byte j (0-based) commits only j+1 comparison bytes;
+// forcing the bottom bit in the XOR handles equality without a special case.
+fn compare_word(x: u64, threshold: u64) -> (bool, usize) {
+    let used = 1 + (((x ^ threshold) | 1).leading_zeros() / 8) as usize;
+    (x < threshold, used)
+}
+
+const BLOCK: usize = 136; // one SHAKE256 rate
+const WINDOW: usize = 18;
+const OVERLAP: usize = WINDOW - 1;
+
+/// The *logical* cursor across both walks. The underlying XOF is read ahead;
+/// never resume it directly after a walk. Each retry starts a new XOF.
+/// Neither addresses within this window nor refill timing are public.
+pub(crate) struct Stream<'a> {
+    xof: &'a mut Shake256,
+    buf: [u8; OVERLAP + BLOCK],
+    pos: usize,
+}
+
+impl<'a> Stream<'a> {
+    pub(crate) fn new(xof: &'a mut Shake256) -> Self {
+        Self {
+            xof,
+            buf: [0; OVERLAP + BLOCK],
+            pos: OVERLAP + BLOCK,
         }
     }
-    false
+
+    fn window(&mut self) -> &[u8; WINDOW] {
+        if self.pos >= BLOCK {
+            // Fewer than WINDOW bytes remain. Preserve the entire last
+            // OVERLAP bytes, not just the (private) number still needed.
+            self.buf.copy_within(BLOCK.., 0);
+            self.xof.extract(&mut self.buf[OVERLAP..]);
+            self.pos -= BLOCK;
+        }
+        self.buf[self.pos..self.pos + WINDOW].try_into().unwrap()
+    }
+}
+
+impl Drop for Stream<'_> {
+    fn drop(&mut self) {
+        crate::wipe::scrub(&mut self.buf);
+        self.pos = 0;
+        core::hint::black_box(self.pos);
+    }
 }
 
 /// Per-leaf constants of the rejection step: `isigma^2/2` and
@@ -200,32 +240,26 @@ fn proposal(b: i32, z0: i32, r: Rx, sc: Scale) -> (i32, u64) {
 
 // Caller guarantees |floor(mu)| <= CENTER_MAX and isigma in the guarded
 // domain. The loop has no deterministic iteration bound.
-fn next(rng: &mut Shake256, mu: Rx, isigma: Rx) -> i32 {
+fn next(rng: &mut Stream, mu: Rx, isigma: Rx) -> i32 {
     let s = mu.floor();
     let r = mu - Rx::of(s);
     let sc = Scale::new(isigma);
     loop {
-        let mut bytes = [0; 10];
-        rng.extract(&mut bytes);
+        let bytes = rng.window();
         let lo = u64::from_le_bytes(bytes[..8].try_into().unwrap());
         let hi = u16::from_le_bytes([bytes[8], bytes[9]]);
-        crate::wipe::scrub(&mut bytes);
+        let x = u64::from_be_bytes(bytes[10..].try_into().unwrap());
         let (z, threshold) = proposal((lo & 1) as i32, gaussian0(lo, hi), r, sc);
-        if lazy_lt(
-            || {
-                let mut b = [0];
-                rng.extract(&mut b);
-                b[0]
-            },
-            threshold,
-        ) {
+        let (accept, used) = compare_word(x, threshold);
+        rng.pos += 10 + used;
+        if accept {
             return s.wrapping_add(z);
         }
     }
 }
 
-struct Walk<'a> {
-    rng: &'a mut Shake256,
+struct Walk<'a, 'x> {
+    rng: &'a mut Stream<'x>,
     dz: &'a mut [i16; 512],
     off: u16,
     right: bool,
@@ -233,7 +267,7 @@ struct Walk<'a> {
     guard: bool,
 }
 
-impl Walk<'_> {
+impl Walk<'_, '_> {
     fn leaf(&mut self, tmp: &mut [Rx], init0: bool, noout: bool) -> Result<(), Fault> {
         // Symplectic subtree has reciprocal leaf, scaled by q^2. tmp[2] is
         // a guarded metric, hence a positive divisor with quotient < 2^19.
@@ -350,7 +384,7 @@ impl Walk<'_> {
 /// attempt must not produce a signature.
 pub(crate) fn sample(
     right: bool,
-    rng: &mut Shake256,
+    rng: &mut Stream,
     dz: &mut [i16; 512],
     tmp: &mut [Rx; 1024],
 ) -> Result<(), Fault> {
@@ -387,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn expm_and_lazy_boundary() {
+    fn expm_boundary() {
         // Truncation (not Rx rounding) in products and FACCT endpoints.
         for a in [
             0,
@@ -412,24 +446,50 @@ mod tests {
         // x = 64 is outside the sampler domain (x < 62): capped shift only.
         #[cfg(not(feature = "audit"))]
         assert_eq!(ber_threshold(Rx::of(64), u64::MAX), 1);
-        let t = 0x123456789abcdef0u64;
-        for n in 0..8 {
-            for diff in [-1, 0, 1] {
-                let mut bytes = t.to_be_bytes();
-                bytes[n] = (bytes[n] as i32 + diff) as u8;
-                let mut k = 0;
-                assert_eq!(
-                    lazy_lt(
-                        || {
-                            let b = bytes[k];
-                            k += 1;
-                            b
-                        },
-                        t
-                    ),
-                    diff < 0
-                );
-                assert_eq!(k, if diff == 0 { 8 } else { n + 1 });
+    }
+
+    #[test]
+    fn window_matches_lazy_reader() {
+        // Force every mismatch position and equality at every refill offset.
+        // Compare both the decision and the following logical proposal bytes.
+        for start in 0..=2 * BLOCK {
+            let mut reference = Shake256::new();
+            reference.flip();
+            let mut data = [0; 2 * BLOCK + 2 * WINDOW];
+            reference.extract(&mut data);
+            for k in 0..=8 {
+                for bit in [1, 128] {
+                    let mut xof = Shake256::new();
+                    xof.flip();
+                    let mut rng = Stream::new(&mut xof);
+                    for _ in 0..start {
+                        rng.window();
+                        rng.pos += 1;
+                    }
+                    let bytes = *rng.window();
+                    assert_eq!(bytes, data[start..start + WINDOW]);
+                    let x = u64::from_be_bytes(bytes[10..].try_into().unwrap());
+                    let mut t = x.to_be_bytes();
+                    if k < 8 {
+                        t[k] ^= bit;
+                    }
+                    let mut n = 0;
+                    let expected = t
+                        .iter()
+                        .find_map(|&t| {
+                            let b = data[start + 10 + n];
+                            n += 1;
+                            (b != t).then_some(b < t)
+                        })
+                        .unwrap_or(false);
+                    let (ok, used) = compare_word(x, u64::from_be_bytes(t));
+                    assert_eq!((ok, used), (expected, n));
+                    rng.pos += 10 + used;
+                    assert_eq!(
+                        &rng.window()[..],
+                        &data[start + 10 + n..start + 10 + n + WINDOW]
+                    );
+                }
             }
         }
     }
@@ -523,6 +583,7 @@ mod tests {
         // A root metric outside the range is refused before any draw.
         let mut rng = Shake256::new();
         rng.flip();
+        let mut rng = Stream::new(&mut rng);
         let mut dz = [0; 512];
         let mut tmp = [Rx::ZERO; 1024];
         assert_eq!(sample(true, &mut rng, &mut dz, &mut tmp), Err(Fault::Key));
@@ -576,6 +637,7 @@ mod tests {
             let mut rng = Shake256::new();
             rng.inject(b"sampler tree/512");
             rng.flip();
+            let mut rng = Stream::new(&mut rng);
             let mut dz = [0; 512];
             let mut tmp = [Rx::ZERO; 1024];
             for i in 0..512 {
@@ -607,7 +669,10 @@ mod tests {
                 }
             }
             let mut buf = [0; 32];
-            rng.extract(&mut buf);
+            for b in &mut buf {
+                *b = rng.window()[0];
+                rng.pos += 1;
+            }
             d.inject(&buf);
             d.flip();
             d.extract(&mut buf);
@@ -658,6 +723,7 @@ mod tests {
             (-0x12e0fe0ac1d4fc, 17, 0x1298568b3b4bf3, 11, -39),
             (-0x1ff60d193577b1, 12, 0x1298568b3b4bf3, 11, -5),
         ];
+        let mut rng = Stream::new(&mut rng);
         for (m, em, v, ev, z) in kat {
             assert_eq!(next(&mut rng, real(m, em), real(v, ev)), z);
         }

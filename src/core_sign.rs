@@ -341,16 +341,24 @@ fn centered_q2(x: i32) -> i16 {
     (x - nearest * i64::from(Q2)) as i16
 }
 
-/// Combined squared L2 norm and individual L-infinity limits. Inputs are
-/// c and h in internal NTT form, and a centered putative s1 modulo q'.
-fn acceptable(c: &mut ModQ, h: &ModQ, s1: &Signed, w: &mut ModQ) -> bool {
-    // Accumulate the range violation instead of stopping at its secret index.
-    let range = s1.iter().fold(0i32, |acc, &v| {
-        acc | (wire::B_INF - i32::from(v)) | (wire::B_INF + i32::from(v))
-    });
-    if range < 0 {
-        return false;
+// One sign bit, seven low bits, (|v| >> 7) zeros and a terminator.
+// Check limits before packing: no discarded candidate enters the variable
+// length encoder. This scan does not reveal the first non-fitting index.
+fn candidate_shape(s1: &Signed) -> (bool, u64) {
+    let (mut range, mut bits, mut norm) = (0, 9 * N as u32, 0u64);
+    for &v in s1 {
+        let v = i32::from(v);
+        range |= (wire::B_INF - v) | (wire::B_INF + v);
+        bits += v.unsigned_abs() >> 7;
+        norm += (v * v) as u64;
     }
+    ((range >= 0) & (bits <= 625 * 8), norm)
+}
+
+/// Check size and both norms. Inputs are c and h in internal NTT form,
+/// and a centered putative s1 modulo q' (decoded s1 on verification).
+fn acceptable(c: &mut ModQ, h: &ModQ, s1: &Signed, w: &mut ModQ) -> bool {
+    let (fits, n1) = candidate_shape(s1);
     // Consume this attempt's challenge in place. A retry regenerates it;
     // signing already owns both buffers and wipes them on exit.
     mq::mqpoly_signed_to_ext(L, s1, w);
@@ -361,7 +369,7 @@ fn acceptable(c: &mut ModQ, h: &ModQ, s1: &Signed, w: &mut ModQ) -> bool {
     mq::mqpoly_NTT_to_int(L, c);
     mq::mqpoly_int_to_ext(L, c);
     let n0 = mq::mqpoly_sqnorm_binf(L, c);
-    n0.saturating_add(mq::signed_poly_sqnorm(L, s1)) <= mq::SQBETA[L as usize]
+    fits & (u64::from(n0) + n1 <= u64::from(mq::SQBETA[L as usize]))
 }
 
 /// Verify a canonical standard-mode Falcon-512 signature over a raw message.
@@ -482,7 +490,8 @@ fn attempt_all(
         }
 
         ws.tmp[N..N + N / 2].copy_from_slice(&ws.gram_fft);
-        match sampler::sample(true, &mut ws.rng, &mut ws.z1, &mut ws.tmp) {
+        let mut stream = sampler::Stream::new(&mut ws.rng);
+        match sampler::sample(true, &mut stream, &mut ws.z1, &mut ws.tmp) {
             Ok(()) => {}
             Err(Fault::Key) => return Err(SignError::Range),
             Err(Fault::Center) => continue,
@@ -497,7 +506,7 @@ fn attempt_all(
         }
         xpoly::mul_fft(L, t, a);
         a[..N / 2].copy_from_slice(&ws.gram_fft);
-        match sampler::sample(false, &mut ws.rng, &mut ws.z0, &mut ws.tmp) {
+        match sampler::sample(false, &mut stream, &mut ws.z0, &mut ws.tmp) {
             Ok(()) => {}
             Err(Fault::Key) => return Err(SignError::Range),
             Err(Fault::Center) => continue,
@@ -525,6 +534,29 @@ fn attempt_all(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn candidate_shape_matches_encoder() {
+        let mut s1 = [0; N];
+        // Straddle the last bit of the last byte, at both signs.
+        for n in [391, 392, 393] {
+            for sign in [-1, 1] {
+                s1.fill(0);
+                s1[..n].fill(sign * 128);
+                assert_eq!(candidate_shape(&s1), (n <= 392, n as u64 * 128 * 128));
+                assert_eq!(wire::comp_encode(&s1, &mut [0; 625]), n <= 392);
+            }
+        }
+        s1.fill(0);
+        for x in [-9216i16, -841, -840, -127, 0, 127, 840, 841, 9216] {
+            s1[N - 1] = x;
+            let (ok, norm) = candidate_shape(&s1);
+            assert_eq!(ok, wire::comp_encode(&s1, &mut [0; 625]));
+            assert_eq!(norm, i64::from(x).pow(2) as u64);
+        }
+        s1.fill(9216);
+        assert_eq!(candidate_shape(&s1), (false, N as u64 * 9216 * 9216));
+    }
 
     #[test]
     fn digest_comparison() {
