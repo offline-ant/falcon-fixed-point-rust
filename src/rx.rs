@@ -78,7 +78,10 @@ impl Rx {
 
     #[inline]
     pub(crate) fn shl(self, e: u32) -> Self {
-        Self::fit(self.scaled() << e)
+        let shifted = self.scaled() << e;
+        #[cfg(feature = "audit")]
+        assert_eq!(shifted >> e, self.scaled(), "audit shift lost high bits");
+        Self::fit(shifted)
     }
 
     #[inline]
@@ -206,6 +209,13 @@ mod tests {
         assert_eq!(ufmul(u64::MAX, u64::MAX), u64::MAX - 1);
         assert_eq!(ufmul(1, 1 << 63), 1);
         assert_eq!(ufmul(1, (1 << 63) - 1), 0);
+    }
+
+    #[test]
+    #[cfg(feature = "audit")]
+    #[should_panic(expected = "audit shift lost high bits")]
+    fn audit_shift_checks_before_narrowing() {
+        Rx::of(1).shl(64); // would become zero in i128
     }
 
     // Public, synthetic inputs. Reference values were computed by an

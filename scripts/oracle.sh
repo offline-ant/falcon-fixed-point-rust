@@ -55,7 +55,7 @@ SUM
    )
 fi
 
-if [[ "$src" == "$(realpath ../c)" ]]; then
+if [[ -f "$src/qual/roots.py" && -f "$src/vectors/bounded.bin" ]]; then
    # Check the Rust constants really are the certified quarter wave. No
    # float or trigonometric library is involved in deriving the intervals.
    python3 "$src/qual/roots.py" | python3 -c '

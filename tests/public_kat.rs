@@ -36,3 +36,23 @@ fn postsolve_rejection_and_old_wire() {
     assert!(!falcon_fx512::sign(sk, ctx, msg, draw, &mut out));
     assert_eq!(out, [0x55; 666]);
 }
+
+#[test]
+fn reusable_scratch_matches_c_after_retry() {
+    let row = include_bytes!("vectors/master00.kat");
+    let sk = row[32..1377].try_into().unwrap();
+    let edges = include_bytes!("vectors/master00-edges.kat");
+    let ctx: [u8; 255] = core::array::from_fn(|i| i as u8);
+    let msg: [u8; 137] = core::array::from_fn(|i| (3 * i + 1) as u8);
+    let mut draw: [u8; 40] = core::array::from_fn(|i| (17 * i + 1) as u8);
+    draw[..4].copy_from_slice(&654u32.to_le_bytes());
+    let mut scratch = falcon_fx512::SignScratch::new();
+    let mut sig = [0xff; 666];
+    for (c, m, expected) in [
+        (&ctx[..], &msg[..], &edges[666..]),
+        (&[][..], &[][..], &edges[..666]),
+    ] {
+        falcon_fx512::try_sign_with(&mut scratch, sk, c, m, &draw, &mut sig).unwrap();
+        assert_eq!(sig.as_slice(), expected);
+    }
+}

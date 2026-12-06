@@ -323,7 +323,7 @@ fn centered_q2(x: i32) -> i16 {
 
 /// Combined squared L2 norm and individual L-infinity limits. Inputs are
 /// c and h in internal NTT form, and a centered putative s1 modulo q'.
-fn acceptable(c: &ModQ, h: &ModQ, s1: &Signed) -> bool {
+fn acceptable(c: &mut ModQ, h: &ModQ, s1: &Signed, w: &mut ModQ) -> bool {
     // Accumulate the range violation instead of stopping at its secret index.
     let range = s1.iter().fold(0i32, |acc, &v| {
         acc | (wire::B_INF - i32::from(v)) | (wire::B_INF + i32::from(v))
@@ -331,19 +331,16 @@ fn acceptable(c: &ModQ, h: &ModQ, s1: &Signed) -> bool {
     if range < 0 {
         return false;
     }
-    let mut w = [0; N];
-    mq::mqpoly_signed_to_ext(L, s1, &mut w);
-    mq::mqpoly_ext_to_int(L, &mut w);
-    mq::mqpoly_int_to_NTT(L, &mut w);
-    mq::mqpoly_mul_ntt(L, &mut w, h);
-    let mut s0 = *c;
-    mq::mqpoly_sub_int(L, &mut s0, &w);
-    mq::mqpoly_NTT_to_int(L, &mut s0);
-    mq::mqpoly_int_to_ext(L, &mut s0);
-    let n0 = mq::mqpoly_sqnorm_binf(L, &s0);
-    // A rejected candidate is never published: do not leave it behind.
-    scrub(&mut w);
-    scrub(&mut s0);
+    // Consume this attempt's challenge in place. A retry regenerates it;
+    // signing already owns both buffers and wipes them on exit.
+    mq::mqpoly_signed_to_ext(L, s1, w);
+    mq::mqpoly_ext_to_int(L, w);
+    mq::mqpoly_int_to_NTT(L, w);
+    mq::mqpoly_mul_ntt(L, w, h);
+    mq::mqpoly_sub_int(L, c, w);
+    mq::mqpoly_NTT_to_int(L, c);
+    mq::mqpoly_int_to_ext(L, c);
+    let n0 = mq::mqpoly_sqnorm_binf(L, c);
     n0.saturating_add(mq::signed_poly_sqnorm(L, s1)) <= mq::SQBETA[L as usize]
 }
 
@@ -365,7 +362,7 @@ pub fn verify(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool {
     mu(&hpk, ctx, msg, &mut m);
     let mut c = [0; N];
     challenge(&sig[1..41], &m, &mut c);
-    acceptable(&c, &h, &s1)
+    acceptable(&mut c, &h, &s1, &mut [0; N])
 }
 
 /// Key-only hypothesis of the range theorem at the top of the tree: each
@@ -496,7 +493,7 @@ fn attempt_all(
             ws.s1[k] =
                 centered_q2(coeff(&ws.basis.f, &ws.z0, k) + coeff(&ws.basis.big_f, &ws.z1, k));
         }
-        if acceptable(&ws.c, &ws.basis.h_ntt, &ws.s1)
+        if acceptable(&mut ws.c, &ws.basis.h_ntt, &ws.s1, &mut ws.w)
             && wire::comp_encode(&ws.s1, &mut ws.candidate[41..])
         {
             return Ok(());
