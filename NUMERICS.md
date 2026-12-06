@@ -42,7 +42,7 @@ the transcript is `evidence/proofs.txt`.
 |---|---|---|
 | SamplerZ law: SD(P, M) <= 2^-110.70 and R_255(M ‖ D_{Z,1/isigma,c}) <= 1 + 2^-81.61 (alpha = 513: 2^-83.58, 2^-80.25) | every 64-bit fractional center, every inverse sigma in [0.5716, 0.78257]; per call | checked; A2, A4 |
 | No Q32.64 overflow, valid div/sqrt preconditions, sampled integer fits i16 | every key, message, history, as long as no run-time guard trips | checked; A3, A4 |
-| Per-key all-history center error: l2 over the 1024 centers <= 2^-31.89, RMS <= 2^-36.89; relative sigma error max <= 2^-55.30, per-key RMS <= 2^-57.38 | each of 512 + 24 + 24 public test keys; every message and history on which no guard trips | checked per key; A4 |
+| Per-key all-history center error: l2 over the 1024 centers <= 2^-31.89, RMS <= 2^-36.89; relative sigma error max <= 2^-55.30, per-key RMS <= 2^-57.38 | each key of three public test corpora (512, 24, 24 keys; they overlap); every message and history on which no guard trips | checked per key; A4 |
 | Same-history replay: center error RMS <= 2^-46.55 (max 2^-44.20), sigma max 2^-56.33 | 24 recorded public histories, with rigorous enclosures of each error | observed |
 
 Not established: any bound uniform over all certificate-accepted keys for

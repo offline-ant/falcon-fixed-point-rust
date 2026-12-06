@@ -146,7 +146,8 @@ statistical distance 2^-110.7 of a law whose order-255 Rényi divergence from
 the ideal discrete Gaussian is at most 1 + 2^-81.6, for every center and
 every inverse sigma the leaf guard admits; (b) under the run-time guards no
 Q32.64 operation of the signing path overflows, for every key, message and
-history; (c) *per key*, for each of 560 public test keys and every history,
+history; (c) *per key*, for each key of three public test corpora (512, 24
+and 24 keys, overlapping) and every history,
 center errors have l2 norm <= 2^-31.9 (RMS <= 2^-36.9) and relative sigma
 errors are <= 2^-55.3. These are hand derivations evaluated in exact
 arithmetic on models tied to the code by differential tests; (c) is not
