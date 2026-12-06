@@ -1,0 +1,11 @@
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/rust)
+    Finished `release` profile [optimized] target(s) in 1.93s
+f039ab7e87ea3301f280a6168da796fb8aed96c7f402d8f35f2e7606fcbbbcc9  /home/devops/Projects/falcon/rust/target/oracle/rust-public.bin
+    Finished `release` profile [optimized] target(s) in 0.01s
+historical fn-dsa 0.4.0: 144 signatures verified; wrong contexts/messages rejected
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/rust)
+    Finished `release` profile [optimized] target(s) in 1.62s
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
+   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/rust)
+    Finished `release` profile [optimized] target(s) in 1.81s
+f039ab7e87ea3301f280a6168da796fb8aed96c7f402d8f35f2e7606fcbbbcc9  /home/devops/Projects/falcon/rust/target/oracle/arm64-public.bin

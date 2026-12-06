@@ -116,6 +116,13 @@ impl Basis {
             }
         }
 
+        // An encoded key is not a trusted capability: enforce the degree-512
+        // profile before entering the variable-duration Gaussian loop. This
+        // does not change arithmetic or consume a draw on accepted keys.
+        if !crate::certificate::accepts([&f, &g, &big_f, &big_g]) {
+            return None;
+        }
+
         let af = adj(&f);
         let ag = adj(&g);
         // Cauchy-Schwarz bounds each gram coefficient by norm <= 16822;
@@ -230,7 +237,7 @@ pub fn verify(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool {
 /// Supply a generated signing key and a private random or securely derived
 /// draw as seed; never reuse operator keys between experimental signers.
 /// Checks canonical encoding, norm, embedded public-key hash and exact NTRU
-/// equation. That is not a general certificate of sampler precision. Returns
+/// equation, and enforces C512-Q8-v1. That is not a general certificate of sampler precision. Returns
 /// false if one of these checks fails or after 27 rejected attempts, leaving `out`
 /// unchanged. Inner Gaussian rejection has no deterministic time bound.
 pub fn sign(sk: &[u8; 1345], ctx: &[u8], msg: &[u8], seed: &[u8], out: &mut [u8; 666]) -> bool {
@@ -296,7 +303,7 @@ mod tests {
         // below and draw=34 LE32, attempt zero fails; attempt one succeeds.
         // Expected bytes are SHAKE256(C signature)[0..32]. Obtained from
         // the pinned fndsa_sign_seeded with HASH_ID_RAW, not from this port.
-        let key = include_bytes!("keygen/testdata/upstream-master00.bin");
+        let key = &include_bytes!("../tests/vectors/master00.kat")[32..2274];
         let sk: &[u8; 1345] = key[..1345].try_into().unwrap();
         let mut sig = [0; 666];
         assert!(sign(
@@ -320,7 +327,7 @@ mod tests {
 
     #[test]
     fn rejects_damaged_or_non_ntru_key_before_sampling() {
-        let key = include_bytes!("keygen/testdata/upstream-master00.bin");
+        let key = &include_bytes!("../tests/vectors/master00.kat")[32..2274];
         let sk: [u8; 1345] = key[..1345].try_into().unwrap();
         let mut sig = [0xa5; 666];
         for (i, v) in [

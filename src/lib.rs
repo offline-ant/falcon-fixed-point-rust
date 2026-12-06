@@ -1,10 +1,17 @@
 #![no_std]
-mod rx;
-mod xpoly;
-mod sampler;
+#![forbid(unsafe_code)]
+//! Experimental integer-only, seeded standard-mode Falcon-512 (C512-Q8-v1).
+//! Not deployment qualified; see README.md for precision, side-channel and
+//! memory limits. The only public operations are [`keygen`], [`sign`] and
+//! [`verify`]; no system randomness, heap, expanded keys or recovery modes.
+mod certificate;
+mod core_sign;
 mod keygen;
+mod rx;
+mod sampler;
 mod shake;
 mod wire;
-mod core_sign;
+mod xpoly;
+
+pub use core_sign::{sign, verify};
 pub use keygen::keygen;
-pub use core_sign::{sign,verify};

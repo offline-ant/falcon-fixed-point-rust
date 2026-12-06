@@ -1,5 +1,5 @@
-//! Degree-512 seeded key generation. For the unqualified upstream candidate
-//! stream and accepted-key rules see `src/keygen/PROVENANCE.md`.
+//! Degree-512 seeded key generation. C512-Q8-v1 post-solve acceptance;
+//! scalar solver provenance in `src/keygen/PROVENANCE.md`.
 mod fxp;
 mod mp31;
 pub(crate) mod mq;
@@ -40,7 +40,7 @@ fn sample(rng: &mut Shake256, p: &mut [i8; N]) {
     }
 }
 
-/// Generate a key pair for the *upstream, unqualified* standard-mode
+/// Generate a key pair for the *experimental C512-Q8-v1* standard-mode
 /// algorithm. `seed` is absorbed as-is (there is no RNG or implicit length
 /// prefix); it must contain fresh private entropy in real use. Retry uses
 /// the same SHAKE stream, including when a candidate f is not invertible and
@@ -73,6 +73,9 @@ pub fn keygen(seed: &[u8], sk: &mut [u8; 1345], pk: &mut [u8; 897]) {
         if !ntru::solve_NTRU(LOGN, &f, &g, &mut F, &mut G, &mut t32, &mut tx) {
             continue;
         }
+        if !crate::certificate::accepts([&f, &g, &F, &G]) {
+            continue;
+        }
         mq::mqpoly_div_small_nttx(LOGN, &f, &g, &mut h, &mut t16);
         encode_key(&f, &g, &F, &h, sk, pk);
         break;
@@ -88,7 +91,7 @@ mod tests {
         let mut seed = [0; 32];
         let label = "lace-🖧/key/Q/falcon".as_bytes();
         crate::shake::hash(&[&[label.len() as u8], label, &[0; 32]], &mut seed);
-        let expected = include_bytes!("keygen/testdata/upstream-master00.bin");
+        let expected = &include_bytes!("../tests/vectors/master00.kat")[32..2274];
         let mut sk = [0; 1345];
         let mut pk = [0; 897];
         keygen(&seed, &mut sk, &mut pk);
