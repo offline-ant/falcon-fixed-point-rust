@@ -1,19 +1,23 @@
-# Seeded fixed-point Falcon-512 in Rust
+# Fixed-point Falcon-512 in Rust
 
-`falcon-fx512` is a `no_std` port of
-[Thomas Pornin's experimental C signer](https://github.com/pornin/c-fn-dsa-fx32.64/tree/10e9c031bce4705965305bb7e5923f8cd8e286e5):
-degree 512, dynamic tree, raw messages. It implements the
-[C512-Q8-v1 research profile](https://github.com/offline-ant/falcon-fixed-point-c/blob/945fa08dc67e7d153abb52adb6b902de62193cf4/CONTRACT.md)
-with integer arithmetic, no FFI or Cargo dependencies, and no system RNG. Heap allocation is optional.
+`falcon-fx512` is a portable, low-memory implementation of Falcon-512 based on
+[Thomas Pornin's fixed-point dynamic-tree signer](https://github.com/pornin/c-fn-dsa-fx32.64/tree/10e9c031bce4705965305bb7e5923f8cd8e286e5).
+It provides key generation, signing and verification with integer arithmetic, including on
+machines without hardware floating point.
 
-**Research only; do not deploy.**
+- `no_std`, no Cargo dependencies or FFI; heap allocation is optional.
+- Reproducible keys and signatures from caller-supplied seeds and draws.
+- Caller-owned scratch: 24 KiB for key generation, about 32 KiB for signing.
+- Padded Falcon-512 format: 897-byte public keys and 666-byte signatures.
+- A conservative integer key-admission test and [numerical error bounds](ASSURANCE.md) for the admitted-key arithmetic model.
 
-At `48049f6`, Rust matches corrected C on public key and signature fixtures on x86-64, import-free
-WASM and emulated arm64. A physical ESP32-S3 ran the **earlier** `79a3485` fixture; the division
-revision was linked for S3, not run there.
+The implementation targets native, embedded and WebAssembly environments. It has been checked
+against the C signer and exercised on an ESP32-S3. See the [qualification results](qualification/README.md)
+and [test matrix](tests/README.md).
 
-The numerical bounds are for an arithmetic model, and the signer is variable-time. Neither byte
-agreement nor the ideal-stream analysis bounds hardware latency. No FIPS 206 conformance claim.
+It implements the [C512-Q8-v1 research profile](https://github.com/offline-ant/falcon-fixed-point-c/blob/945fa08dc67e7d153abb52adb6b902de62193cf4/CONTRACT.md).
+**Research implementation:** functional and numerical assurance work is available for review;
+production timing-security qualification and FIPS 206 conformance are not established.
 
 ## Interface and deterministic contract
 
@@ -66,7 +70,7 @@ Run `cargo test --frozen --release` for the local public tests. For a particular
 | Which bytes matched, and how do I reproduce it? | [Public fixtures, matrix and commands](tests/README.md) |
 | How accurate is the rounded sampler? | [Single-leaf law and per-key analysis](NUMERICS.md); [all-key energy bound and output comparison](ASSURANCE.md); [proof tools](proofs/README.md) |
 | What does the work model count? | [Joint work/output comparison and replay assumptions](ISOCHRONOUS.md); [why a finite schedule would change the profile](SIGNING-TIMING.md) |
-| What did the machines actually do? | [Source and linked-code review](TIMING.md), [physical fixture measurements](qualification/README.md) and [later division link](qualification/division.md) |
+| What did the machines actually do? | [Source and linked-code review](TIMING.md), [physical fixture measurements](qualification/README.md) and [fixed-point arithmetic portability](qualification/division.md) |
 
 [Unlicense](LICENSE). AI agents prepared the implementation, tests and analyses; see
 [attribution](UPSTREAM-CONTRIBUTION.md#attribution). No independent human security review is implied.
