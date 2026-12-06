@@ -268,6 +268,8 @@ struct Walk<'a, 'x> {
 }
 
 impl Walk<'_, '_> {
+    // Keep leaf arithmetic spills out of every level of the recursive walk.
+    #[inline(never)]
     fn leaf(&mut self, tmp: &mut [Rx], init0: bool, noout: bool) -> Result<(), Fault> {
         // Symplectic subtree has reciprocal leaf, scaled by q^2. tmp[2] is
         // a guarded metric, hence a positive divisor with quotient < 2^19.

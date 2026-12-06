@@ -125,6 +125,8 @@ pub(crate) fn LDL_fft(logn: u32, d: &mut [Rx], e: &mut [Rx], a0: &[Rx], b1: &[Rx
     }
 }
 
+// Avoid duplicating butterfly temporaries in every recursive WASM frame.
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 pub(crate) fn split_fft(logn: u32, f: &mut [Rx], f1: &mut [Rx]) {
     if logn == 1 {
         f1[0] = f[1];
@@ -170,6 +172,8 @@ pub(crate) fn split_selfadj_fft(logn: u32, a0: &mut [Rx], b1: &mut [Rx], a: &[Rx
     }
 }
 
+// Avoid duplicating butterfly temporaries in every recursive WASM frame.
+#[cfg_attr(target_arch = "wasm32", inline(never))]
 pub(crate) fn merge_fft(logn: u32, f: &mut [Rx], f0: &[Rx], f1: &[Rx]) {
     if logn == 1 {
         f[0] = f0[0];
