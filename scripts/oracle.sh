@@ -10,7 +10,7 @@ out=${2:-target/corrected}
 mkdir -p "$out"
 sources=("$src"/{codec,codec_mrm,mq,sha3,sysrng,util,util_mrm}.c
          "$src"/kgen*.c "$src"/sign*.c "$src"/vrfy*.c)
-"${CC:-clang}" -O2 -I"$src" -DFNDSA_RNG_GETENTROPY=0 -DFNDSA_RNG_URANDOM=0 \
+"${CC:-clang}" -O2 -fno-strict-aliasing -I"$src" -DFNDSA_RNG_GETENTROPY=0 -DFNDSA_RNG_URANDOM=0 \
    -DFNDSA_RNG_WIN32=0 "${sources[@]}" tests/tools/oracle.c -o "$out/oracle"
 timeout 55 "$out/oracle" > "$out/full.tmp"
 [[ $(wc -c < "$out/full.tmp") -eq $((24*6702)) ]]
