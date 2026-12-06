@@ -30,13 +30,34 @@ static void xof(const char *domain, const uint8_t key[32],
 static void emit(const uint8_t *p, size_t len) {
     if (fwrite(p, 1, len, stdout) != len) exit(EXIT_FAILURE);
 }
-int main(void) {
+/* Boundary KATs on master 00: an empty message/context, and a 255-byte
+ * context with 137-byte message and known rejection of attempt zero. */
+static int edges(const uint8_t sk[SK], const uint8_t pk[PK]) {
+    uint8_t context[255], message[137], draw[40], sig[SIG];
+    for (unsigned i = 0; i < sizeof context; ++i) context[i] = (uint8_t)i;
+    for (unsigned i = 0; i < sizeof message; ++i) message[i] = (uint8_t)(3*i+1);
+    for (unsigned i = 0; i < sizeof draw; ++i) draw[i] = (uint8_t)(17*i+1);
+    for (unsigned i = 0; i < 4; ++i) draw[i] = (uint8_t)(654u >> (8*i));
+    for (unsigned i = 0; i < 2; ++i) {
+        size_t clen = i ? sizeof context : 0, mlen = i ? sizeof message : 0;
+        if (fndsa_sign_seeded(sk, SK, context, clen, FNDSA_HASH_ID_RAW,
+            message, mlen, draw, sizeof draw, sig, SIG) != SIG ||
+            !fndsa_verify(sig, SIG, pk, PK, context, clen, FNDSA_HASH_ID_RAW,
+            message, mlen)) return EXIT_FAILURE;
+        emit(sig, SIG);
+    }
+    return fflush(stdout) == 0 ? EXIT_SUCCESS : EXIT_FAILURE;
+}
+int main(int argc, char **argv) {
+    int edge_mode = argc == 2 && !strcmp(argv[1], "--edges");
+    if (argc != 1 && !edge_mode) return EXIT_FAILURE;
     for (unsigned i = 0; i < 24; ++i) {
         uint8_t master[32], kg[32], dk[32], sk[SK], pk[PK];
         memset(master, i, 32);
         xof(LACE "/key/Q/falcon", master, NULL, 0, kg, 32);
         xof(LACE "/key/Q/falcon/sign", master, NULL, 0, dk, 32);
         fndsa_keygen_seeded(9, kg, 32, sk, pk);
+        if (edge_mode) return edges(sk, pk);
         emit(kg, sizeof kg); emit(sk, SK); emit(pk, PK);
         for (uint8_t j = 0; j < 3; j++) {
             uint8_t msg[64], draw[40], sig[SIG];

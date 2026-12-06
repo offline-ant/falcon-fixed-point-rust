@@ -20,6 +20,15 @@ transcript, not the full fixture. wasm32 runs the same comparison in a
 no_std, zero-import cdylib; there is no host callback for crypto or entropy.
 No test harness or fixture is included in the shipped library.
 
+`master00-edges.kat` has two additional 666-byte signatures: empty raw
+message and context; then a 255-byte context with a 137-byte raw message.
+In the latter case the first attempt fails. The selected public draw (index
+654) gives a signature containing attempt **1**'s nonce. `oracle.sh` checks
+this independently with Python hashlib, without inspecting internal Rust or
+C sampler state. Cross-target tests compare both complete signatures and
+reject a 256-byte context. This demonstrates one actual retry; it is not
+coverage of all 27-attempt histories.
+
 Run from rust/. With the Rust **upstream-only milestone** checked out:
 
 ```sh

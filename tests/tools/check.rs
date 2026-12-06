@@ -59,3 +59,28 @@ pub fn key_record(input: &[u8], mut emit: impl FnMut(&[u8])) -> Result<(), u32> 
     assert!(pos.is_empty());
     Ok(())
 }
+
+pub fn edges(row: &[u8], edges: &[u8; 1332]) {
+    let sk: &[u8; 1345] = row[32..1377].try_into().unwrap();
+    let pk: &[u8; 897] = row[1377..2274].try_into().unwrap();
+    let ctx: [u8; 255] = core::array::from_fn(|i| i as u8);
+    let msg: [u8; 137] = core::array::from_fn(|i| (3 * i + 1) as u8);
+    let mut draw: [u8; 40] = core::array::from_fn(|i| (17 * i + 1) as u8);
+    draw[..4].copy_from_slice(&654u32.to_le_bytes());
+    for (i, (c, m)) in [(&ctx[..0], &msg[..0]), (&ctx[..], &msg[..])]
+        .into_iter()
+        .enumerate()
+    {
+        let mut sig = [0; 666];
+        assert!(sign(sk, c, m, &draw, &mut sig));
+        assert_eq!(sig[..], edges[666 * i..666 * (i + 1)]);
+        assert!(verify(pk, c, m, &sig));
+        sig[0] = 0x3a;
+        assert!(!verify(pk, c, m, &sig));
+    }
+    let mut untouched = [0xff; 666];
+    assert!(!sign(sk, &[0; 256], &msg, &draw, &mut untouched));
+    assert_eq!(untouched, [0xff; 666]);
+    let sig = edges[666..].try_into().unwrap();
+    assert!(!verify(pk, &[0; 256], &msg, sig));
+}

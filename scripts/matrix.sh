@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$(realpath "${1:-target/oracle}")
-export FALCON_KAT=$out/full.kat
+export FALCON_KAT=$out/full.kat FALCON_EDGE_KAT=$out/edges.kat
 # Keep qualification artifacts separate from library development builds.
 export CARGO_TARGET_DIR=$out/rust
 cc=(rustc --edition=2021 tests/tools/matrix.rs -C opt-level=3 -C panic=abort)

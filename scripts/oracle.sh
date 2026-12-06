@@ -15,7 +15,9 @@ sources=("$src"/{codec,codec_mrm,mq,sha3,sysrng,util,util_mrm}.c
 timeout 55 "$out/oracle" > "$out/full.tmp"
 [[ $(wc -c < "$out/full.tmp") -eq $((24*6702)) ]]
 mv "$out/full.tmp" "$out/full.kat"
+timeout 55 "$out/oracle" --edges > "$out/edges.kat"
 python3 - "$out" <<'PY'
+import hashlib
 import sys
 from pathlib import Path
 p = Path(sys.argv[1]); f = (p/'full.kat').read_bytes(); t = bytearray()
@@ -29,6 +31,21 @@ for row in range(24):
             t += f[j+40:j+706]; j += 706
     assert j == start+6702
 (p/'public.bin').write_bytes(t)
+
+# Independent nonce check for the max-context retry KAT, using stdlib SHAKE.
+H = lambda x, n: hashlib.shake_256(x).digest(n)
+sk, pk = f[32:1377], f[1377:2274]
+edges = (p/'edges.kat').read_bytes()
+assert len(edges) == 2*666
+ctx = bytes(range(255)); msg = bytes((3*i+1)%256 for i in range(137))
+draw = (654).to_bytes(4, 'little') + bytes((17*i+1)%256 for i in range(4,40))
+mu = H(H(pk,64) + b'\0\xff' + ctx + msg,64)
+h = H(b'20261006' + H(sk[1:769],40) + mu + draw,40)
+# Only assert this master-specific retry when the reference is the checked
+# fixture (alternative future C keygens might select a different master00).
+if sk == Path('tests/vectors/master00.kat').read_bytes()[32:1377]:
+    assert edges[667:707] == H(h+b'\1',40) != H(h+b'\0',40)
+
 PY
 (cd "$out" && sha256sum full.kat public.bin)
 if [[ "$src" == "$PIN" ]]; then

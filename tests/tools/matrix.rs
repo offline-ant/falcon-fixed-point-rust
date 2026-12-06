@@ -4,9 +4,17 @@ mod check;
 use check::{key_record, KEY_RECORD};
 const CORPUS: &[u8; 24 * KEY_RECORD] = include_bytes!(env!("FALCON_KAT"));
 
+fn check_edges() {
+    check::edges(
+        &CORPUS[..KEY_RECORD],
+        include_bytes!(env!("FALCON_EDGE_KAT")),
+    );
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn main() {
     use std::io::Write;
+    check_edges();
     let mut out = std::io::stdout().lock();
     for (i, record) in CORPUS.chunks_exact(KEY_RECORD).enumerate() {
         key_record(record, |p| out.write_all(p).unwrap())
@@ -18,6 +26,9 @@ fn main() {
 #[no_mangle]
 pub extern "C" fn check_key(i: u32) -> u32 {
     assert!(i < 24);
+    if i == 0 {
+        check_edges();
+    }
     let start = i as usize * KEY_RECORD;
     key_record(&CORPUS[start..start + KEY_RECORD], |_| {})
         .err()
