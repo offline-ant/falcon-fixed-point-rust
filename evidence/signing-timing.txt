@@ -1,3 +1,4 @@
+c0cec952ece846f277676d5e85a4061d0558b397
 rustc 1.100.0 (0ef1bc386 2026-11-09)
 binary: rustc
 commit-hash: 0ef1bc386059596dada8fb65b50425aab2ea637a
@@ -13,26 +14,28 @@ ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
 public.bin: OK
 full.kat: OK
 + cargo test --frozen --release
-test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.26s
 + cargo test --frozen --release --features audit
-test result: ok. 22 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 23 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.25s
++ RUSTFLAGS='-C overflow-checks=yes'
 + cargo test --frozen --release
-test result: ok. 26 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 27 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
 test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
-test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.37s
-+ scripts/matrix.sh target/corrected native
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.38s
++ scripts/matrix.sh target/corrected
 ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/rust-public.bin
 historical fn-dsa 0.4.0: 144 signatures verified; wrong contexts/messages rejected
-+ scripts/matrix.sh target/corrected arm64
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
 ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  /home/devops/Projects/falcon/worktrees/rust-timing/target/corrected/arm64-public.bin
 + scripts/timing-review.sh target/corrected
-f013c1e97b422c99593634718657576c9bf75c6daaafd97368e4d8dd8db2a506  native
-7c65a31030eaf8ee55015f48dcdae6da366b87f375b898a8f098c62a7570e058  arm64
-a5f6d84e0becfe885077bcbc23bef3096833f3f0f02e09f5ebde43a81e8e2d30  kat.wasm
+afea3f1f9bf71fc5c67321695c866a914899d464f3245ebe7bd7b76953b02ac8  native
+586a93ebc7502e88472044624e02c41ade432c1ca8670a525dc58d83610dd206  arm64
+9a21fbf842429c3c4beae504fb539edc8b421428343c8625a4c1307908373dfa  kat.wasm
+WASM: challenge uses reciprocal 349497 instead of i32.rem_u
 WASM: three reciprocal reduction sites; no i32.rem_s in try_sign_with
 WASM: no wide shift helper call in div_spec; __multi3 calls: 29
 WASM: Keccak process references __stack_pointer: False
@@ -41,9 +44,8 @@ WASM: memory.fill instructions in SignScratch::wipe: 23
 6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  c.bin
 6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  rust.bin
 24 public sk/challenge/center/inverse-sigma/sample histories match (1024 samples/signature)
-   Compiling falcon-fx512 v0.0.0 (/home/devops/Projects/falcon/worktrees/rust-timing)
-    Finished `release` profile [optimized] target(s) in 1.42s
-wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
++ scripts/frames.sh
++ scripts/wasm-watermark.sh
 frame bytes | memory.fill | calls to wipe | panic call sites | function (mangled tail)
       33232 |           3 |             1 |                0 | 9core_sign4sign
       24800 |          11 |             0 |                0 | 6keygen6keygen
@@ -61,7 +63,35 @@ frame bytes | memory.fill | calls to wipe | panic call sites | function (mangled
           0 |          23 |             0 |                0 | 9core_signNtB2_11SignScratch4wipe
 functions: 97  total panic call sites: 381
 imports: 0
++ scripts/wasm-watermark.sh
 instrumented KAT: 24/24 records; maximum observed explicit SP decrement (including harness): 37888 bytes
++ echo DONE
+DONE
+
+b42e022 numerical suite: updated stale source-string check for top_guard (.scaled()), unchanged bound. Full corrected inputs; proof suite steps and selected output:
+512 complete corrected secret/public keypairs match
+== python3 iv.py
+== python3 samplerz.py
+S4 threshold: EREL = 2^-50.16; absolute term kappa in [-1,4] units of 2^-64
+samplerz: all checks passed
+== python3 finite.py
 uniform per-proposal acceptance > 0.52 (first four magnitudes alone)
 probability of fewer than 512 good LE16 words in 717 < 2^-256
 27-attempt union bound on additional shortages < 2^-145 per call
+== python3 vectors.py
+== python3 ranges.py
+== python3 embeddings.py
+== python3 primitives.py
+== python3 uniform.py
+== python3 composition.py
+== lean Product.lean
+== lean Reduction.lean
+Reduction.lean accepted by Lean (version 4.36.0
+== python3 replay.py ../target/history/rust.bin
+== python3 keycert.py ../target/history/rust.bin
+24 keys certified, 0 failed (../target/history/rust.bin)
+== python3 keycert.py ../target/corrected/full.kat
+24 keys certified, 0 failed (../target/corrected/full.kat)
+== python3 keycert.py ../target/corrected/keys512.kat
+512 keys certified, 0 failed (../target/corrected/keys512.kat)
+DONE

@@ -45,7 +45,7 @@ Read-only sources; no code or dependencies imported:
   Ideal independent bytes are an assumption for **distribution**, not
   permission to observe bytes or how they were consumed.
 
-## Compatible changes (4b79ff8, 4eeb4b2)
+## Compatible changes (4b79ff8, 4eeb4b2, c0cec95)
 
 **Compare eight, commit one through eight.** Start a logical stream at byte
 40 of the attempt XOF and keep it through both walks. A window is 10 bytes
@@ -62,6 +62,17 @@ is read. By induction the next window starts at the same byte as C on
 every possible stream, not just with the same marginal law. Physical
 read-ahead is private scratch; no caller resumes the underlying SHAKE
 cursor before restart. The array is scrubbed on Drop (best effort).
+
+**Challenge reduction.** Still discard the same LE16 words and keep exactly
+w mod 12289. Replace the WASM unsigned remainder on a private numerator
+with a widened multiply by R=ceil(2^32/12289)=349497 and a shift by 32.
+The approximate quotient exceeds or equals w/q, with error <65536/2^32
+<1/q. Its floor is exact (the next integer is at least 1/q away); subtract
+that many q. The intermediate fits u64; the final quotient is at most 5.
+Tested exhaustively for all 65,536 words. This is not a change to the
+challenge rejection loop. In the linked module, 147d6 loads the reciprocal
+and the reduction has no i32.rem_u. Neither this nor fixed-width integer
+source guarantees operand-independent latency.
 
 **Screen candidate size, range and norm together.** For signed coefficients
 v, encoded length in bits is exactly 9*512 + sum(floor(abs(v)/128)).
@@ -85,8 +96,8 @@ watermark commands plus `scripts/history.sh /home/devops/Projects/falcon/c`.
 Native, zero-import WASM/Node and static arm64/QEMU all match the corrected
 C transcript, all 24,576 public leaf observations match. See
 [evidence/signing-timing.txt](evidence/signing-timing.txt) for IDs/counts.
-In the final leaf, the x86-64 BSR at 692ae takes a nonzero operand; arm64
-CLZ at 41a674 and WASM i64.clz at eeff implement the same step. There is
+In the final leaf, the x86-64 BSR at 692ce takes a nonzero operand; arm64
+CLZ at 41a694 and WASM i64.clz at eeff implement the same step. There is
 no byte-mismatch backedge. There **are** branches on the result and on
 whether the logical cursor needs a refill, and reads indexed by that
 cursor. BSR, shifts, wide multiplies/helpers, and VM/JIT latency remain
@@ -99,7 +110,25 @@ the first link with lookahead observed 45,376 bytes of explicit WASM stack
 decrement in the instrumented harness; the final link observed **37,888**
 (previous work 39,920). None is a worst-case stack requirement.
 
+**Why v1 cannot promise a fixed finite evaluation.** In the specified uniform
+stream model, for any finite proposal budget there are prefixes with no
+success: e.g. comparison bytes FF cannot be below any 64-bit threshold.
+The next proposal can still succeed, and it affects later centers. Likewise
+any finite run of rejected challenge words can be followed by usable ones.
+This is a contract argument, not a claim to have found SHAKE seeds with
+long runs. Unconditional eight-byte *consumption* breaks the very next
+cursor when the first byte differs; arbitrary caps introduce new outcomes.
+
 ## Isolated design: Batch160-v0 (not C512-Q8-v1)
+
+**Implemented only on `research/batch160-v0` (`d6b38b4`).** Inspect with
+`git show d6b38b4:BATCH160-RESULTS.md`; that branch exposes a distinct
+`try_sign_batch160_with`, with `BatchError::Exhausted` and no fallback.
+An independent Python graph reproduced its first public signature; all
+666 bytes matched on x86-64, import-free WASM and emulated arm64, and the
+historical verifier accepted it. A warm aggregate over the six published
+master00 requests on one Ryzen 9 5950X took 2.36 s vs 8.37 ms for v1.
+These are complete API costs on public inputs, not timing assurance.
 
 Owner choice before adoption: retain only the compatible changes in v1.
 Evaluate the following **separate deterministic signing function**, with
@@ -123,13 +152,14 @@ protocol binding. Never use shared live keys to compare these mappings.
    Use the pinned CDT and threshold arithmetic with the current center and
    scale; the last 8 bytes are an unsigned BE word. Evaluate every slot,
    mask-select the **first** x<t without a secret address. If none pass,
-   choose offset zero for the rest of the walk (within the finite-support
-   range used in the guard proof), and latch invalid for this attempt.
+   use offset zero at that leaf (within the finite-support range used in
+   the guard proof), latch invalid for this attempt, and continue the walk.
    Never output a candidate containing a dummy. Keep range guards.
 4. Compute size and both norms on every candidate. Mask-collect the first
    eligible nonce and integer polynomial into fixed slots. After the loop,
-   encode only the selected public result; on exhaustion return a typed
-   failure, output untouched. No retry with a changed domain or relaxed
+   pack the selected result (or a zero dummy) by scanning all 625 public
+   output slots for each coefficient. Copy to the caller only on success;
+   on exhaustion return a typed failure, output untouched. No retry with a changed domain or relaxed
    limits, no reports of which leaf/attempt failed. Scope of the bounded
    proposal schedule starts **after successful admission** on the
    conditionally guard-safe domain. Faults/invalid keys are not silently

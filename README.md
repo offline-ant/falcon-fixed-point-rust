@@ -155,8 +155,9 @@ Key distribution, deterministic-XOF assumptions and code refinement matter.
 The Q8 rule is sufficient but conservative, not the paper's exact key law.
 
 **Timing.** [TIMING.md](TIMING.md) documents the source hardening, reference
-licenses, byte-equivalence gates and scoped review of emitted code. The [signing follow-up](SIGNING-TIMING.md) gives the byte-cursor proof,
-updated stack observation and separate finite-schedule design. The
+licenses, byte-equivalence gates and scoped review of emitted code. The
+[signing follow-up](SIGNING-TIMING.md) gives the byte-cursor proof, updated
+stack observation and the separate finite-schedule prototype decision. The
 end-to-end signer remains variable-time. Addresses in the twiddle table and convolution loops depend on
 public indices. The certificate uses fixed-iteration integer long division
 instead of a hardware divide with a secret divisor. These facts do not
