@@ -17,4 +17,3 @@ frame bytes | memory.fill | calls to wipe | panic call sites | function (mangled
           0 |          23 |             0 |                0 | 9core_signNtB2_11SignScratch4wipe
 functions: 98  total panic call sites: 399
 imports: 0
-imports: 0

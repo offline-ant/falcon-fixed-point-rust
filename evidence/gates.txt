@@ -1,0 +1,33 @@
+# Gates run on a clean 'git archive' export of the commit below (rustc 1.100.0); first hash = Rust HEAD, second = ../c HEAD.
+99bf936574c7d3ea67942b71a5a6cd712a4ee4d1
+98087010b554d01c139bb5e9d0be25b838a3ff48
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.29s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.28s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 19 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.40s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+d5857db09cec3fc8cfbb1dc3f6ede8ef69383227affdf33cb7f0d0f0430ed946  full.kat
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  public.bin
+    Finished `release` profile [optimized] target(s) in 2.22s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  target/corrected/rust-public.bin
+    Finished `release` profile [optimized] target(s) in 0.45s
+historical fn-dsa 0.4.0: 144 signatures verified; wrong contexts/messages rejected
+    Finished `release` profile [optimized] target(s) in 1.55s
+wasm32-unknown-unknown: zero imports, all 24 full keypairs and 144 signatures match
+    Finished `release` profile [optimized] target(s) in 1.60s
+ab5cb3824381ce63eded3c9ddc43ccf6995578bab3907ac16ac3266a95eb92ce  target/corrected/arm64-public.bin
+040c5c403dee882b69f68dff43a8c17f3c0e2edb416c88b7cfe0df7d7e300b60  target/corrected/keys512.kat
+    Finished `release` profile [optimized] target(s) in 1.69s
+512 complete corrected secret/public keypairs match
+6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  c.bin
+6d76c8dee6cd766db6b22ab320c85c502dc5401c98484bef7c5921369848149d  rust.bin
+24 public sk/challenge/center/inverse-sigma/sample histories match (1024 samples/signature)
+proofs-exit 0
+GATE-DONE
