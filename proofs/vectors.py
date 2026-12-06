@@ -38,5 +38,16 @@ def digest():
     return h.digest(32)
 
 
+def rust_digest():
+    """The digest pinned in the Rust test, read from the source."""
+    import re
+    from pathlib import Path
+    src = (Path(__file__).resolve().parent.parent / "src/sampler.rs").read_text()
+    body = src.split("fn proposal_matches_model()")[1].split("assert_eq!(")[1].split(");")[0]
+    return bytes(int(x, 16) for x in re.findall(r"0x([0-9a-f]{2})", body))
+
+
 if __name__ == "__main__":
-    print(digest().hex())
+    d = digest()
+    assert d == rust_digest(), "model digest differs from the one pinned in src/sampler.rs"
+    print("model threshold digest %s == digest pinned in src/sampler.rs" % d.hex())

@@ -110,6 +110,7 @@ def main(path):
     assert len(data) % rec == 0
     n = len(data) // rec
     worst_c_rms = worst_s_rms = worst_c = worst_s = Fr(0)
+    big_center = 0
     for i in range(n):
         row = data[i * rec:(i + 1) * rec]
         sk = row[:1345]
@@ -125,6 +126,7 @@ def main(path):
         assert [c.fx for c in src.centers] == mu, "center mismatch with Rust trace"
         assert [s.fx for s in src.isigmas] == isg, "inverse sigma mismatch with Rust trace"
         ce = [c.err().mag() for c in src.centers]
+        big_center = max(big_center, max(abs(c.fx) for c in src.centers))
         se = [(s.err() / s.ex).mag() for s in src.isigmas]
         c_rms = I.of(sum(x * x for x in ce) / 1024).sqrt().hif
         s_rms = I.of(sum(x * x for x in se) / 1024).sqrt().hif
@@ -136,6 +138,7 @@ def main(path):
         sys.stdout.flush()
     print("%d traces: worst per-key center rms 2^%.2f, sigma rms 2^%.2f; largest single center error 2^%.2f, sigma 2^%.2f"
           % (n, log2_up(worst_c_rms), log2_up(worst_s_rms), log2_up(worst_c), log2_up(worst_s)))
+    print("largest |center| in these traces: %.1f (guard G5 admits 32747)" % (big_center / g.U))
 
 
 if __name__ == "__main__":

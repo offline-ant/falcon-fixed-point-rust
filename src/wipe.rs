@@ -6,7 +6,7 @@
 //! guarantee the stores survive, and nothing here reaches copies the
 //! compiler made in registers, spill slots or dead callee frames. Treat it
 //! as hygiene that shortens the lifetime of long-lived buffers, not as a
-//! guarantee. `evidence/erasure.txt` records what one build emitted.
+//! guarantee. `evidence/wasm-frames.txt` records what one build emitted.
 
 pub(crate) fn scrub<T: Copy + Default>(x: &mut [T]) {
     for v in x.iter_mut() {

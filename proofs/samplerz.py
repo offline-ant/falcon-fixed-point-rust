@@ -160,7 +160,7 @@ def s5_table():
     return g, delta
 
 
-def s6_law(erel, g, delta, alphas=(2, 255, 513), buckets=64, verbose=False):
+def s6_law(erel, g, delta, alphas=(255, 513), buckets=64):
     """S6: per bucket of isigma and cut zc, SD(P, M) <= eta and
     R_alpha(M || D_{Z, 1/isigma, c}) <= 1 + eps."""
     smin = Fr(fx.SIGMA_MIN, U)
@@ -209,8 +209,8 @@ def s6_law(erel, g, delta, alphas=(2, 255, 513), buckets=64, verbose=False):
                 powv = I.of(1)
                 for _ in range(al - 2):
                     powv = powv * grow
+                # (1-tau)^-1 (1+y) - 1 = (tau + y)/(1-tau)
                 eps = (tau + Fr(al, 2) * powv.hif * s2 / (1 - s) ** 2) / (1 - tau)
-                eps += tau * eps  # (1-tau)^-1 (1+y) - 1 <= (tau + y)/(1-tau)
                 row.append(eps)
             results[(bi, zc)] = (lo, hi, tau, row)
     return results, edges
@@ -260,12 +260,12 @@ def main():
     ep, ximax = s3_polynomial()
     erel = s4_threshold(lam, EX, ep, ximax)
     g, delta = s5_table()
-    alphas = (2, 255, 513)
+    alphas = (255, 513)
     res, edges = s6_law(erel, g, delta, alphas)
     nb = len(edges) - 1
     print("S6 law, uniform over all r and isigma in [%.6f, %.6f] (%d buckets):"
           % (ISIGMA_LO / U, (ISIGMA_HI + 1) / U, nb))
-    for target_exp in (64, 72, 76, 80):
+    for target_exp in (76, 80):
         target = Fr(1, 1 << target_exp)
         for k, al in enumerate(alphas):
             worst_eta = Fr(0)
@@ -287,8 +287,8 @@ def main():
                 worst_eps = max(worst_eps, best[1])
                 policy.append(best[2])
             if ok:
-                print("  alpha=%3d: R_alpha(M||D)-1 <= %s (target 2^-%d), SD(P,M) <= %s, cuts zc in [%d,%d]"
-                      % (al, lg(worst_eps), target_exp, lg(worst_eta), min(policy), max(policy)))
+                print("  alpha=%3d: SD(P,M) <= %s and R_alpha(M||D)-1 <= %s (cut chosen for <= 2^-%d; zc in [%d,%d])"
+                      % (al, lg(worst_eta), lg(worst_eps), target_exp, min(policy), max(policy)))
                 if al == 255 and target_exp == 76:
                     consistency(res, edges, alphas, policy)
             else:

@@ -19,6 +19,7 @@ from multiprocessing import Pool
 import graph as g
 from graph import Dual
 from iv import I, log2_up
+from samplerz import ISIGMA_HI, ISIGMA_LO
 
 U = g.U
 u = Fr(1, U)
@@ -87,7 +88,7 @@ def residual_norms(nd):
         return
     residual_norms(nd.c1)
     residual_norms(nd.c0)
-    nd.m = (nd.bt + 1) * u / SQRT2_UP * 2  # (bt+1) u / sqrt2, rounded up
+    nd.m = (nd.bt + 1) * u * SQRT2_UP / 2  # (bt+1) u / sqrt2, rounded up
     nd.mg = SQRT2_UP * u + u * nd.c1.nbar
     nd.nbar = rt((nd.c0.nbar + nd.lam_fx * nd.c1.nbar + nd.m) ** 2 + nd.c1.nbar ** 2) + nd.mg
 
@@ -155,7 +156,7 @@ def certify(sk):
         bmod = rt(bre * bre + bim * bim)
         gam_fx = max(gam_fx, rf * bmod)
         dgam = max(dgam, cmod(I.of(rf * bre) - mre, I.of(rf * bim) - mim))
-        e = u * bmod / SQRT2_UP * 2 / 2 + Fr(1804, 1000) * u  # |rho1 B| + |rho2|
+        e = u * bmod * SQRT2_UP / 2 + Fr(1804, 1000) * u  # |rho1 B| + |rho2|
         rtop2 += e * e
         ratio = max(ratio, max(abs(bre), abs(bim)) / Fr(D[i].fx, U))
     rtop = rt(rtop2 / 256)
@@ -176,6 +177,15 @@ def certify(sk):
     total = rt(s_right ** 2 + s_left ** 2)
     isig = leaves_r + leaves_l
     rel = [(s.err() / s.ex).mag() for s in isig]
+    # The key-only run-time guards of the Rust signer hold for this key.
+    if not (512 * U <= guard["metric_lo"] and guard["metric_hi"] < (1 << 18) * U):
+        raise g.RangeError("guard G1/G2: tree metric outside [512, 2^18)")
+    if ratio > 32:
+        raise g.RangeError("guard G3: mixed term above 32 D")
+    if not (6328 * U <= guard["leaf_lo"] and guard["leaf_hi"] < 16823 * U):
+        raise g.RangeError("guard G4: leaf outside the sqrt domain")
+    if not all(ISIGMA_LO <= s.fx <= ISIGMA_HI for s in isig):
+        raise g.RangeError("guard G4: inverse sigma outside the sampler domain")
     lam_all = []
 
     def collect(nd):

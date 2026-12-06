@@ -1,7 +1,8 @@
 # Seeded fixed-point Falcon-512 in Rust
 
 **Status: end-to-end implementation and both differential milestones pass;
-not qualified for deployment.** This is an experimental, standalone
+checked sampler, range and per-key precision bounds are in
+[NUMERICS.md](NUMERICS.md); not qualified for deployment.** This is an experimental, standalone
 `no_std` library for the standard (dynamic-tree) 512 signer of
 [c-fn-dsa-fx32.64](https://github.com/pornin/c-fn-dsa-fx32.64/tree/10e9c031bce4705965305bb7e5923f8cd8e286e5).
 No FFI, allocator, system RNG, floating-point signer, SIMD dispatch or Cargo
@@ -17,6 +18,11 @@ keygen(seed: &[u8], sk: &mut [u8; 1345], pk: &mut [u8; 897]);
 sign(sk: &[u8; 1345], ctx: &[u8], msg: &[u8], draw: &[u8], out: &mut [u8; 666]) -> bool;
 verify(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool;
 ```
+
+`try_sign` returns the reason for a refusal (`SignError::{Context, Key, Range,
+Rejected}`); `try_sign_with` and `keygen_with` take caller-provided
+`SignScratch`/`KeygenScratch` working memory (const-constructible, so it
+can be static instead of ~35 KiB / ~27 KiB of stack).
 
 Only raw messages, contexts of 0–255 **bytes** and canonical degree-512
 encodings. SHAKE256 absorbs seed/draw bytes as supplied; there is no ambient
@@ -39,8 +45,13 @@ any key certificate. Old valid signatures remain verifiable.
 
 Signing retains the `20261006` domain, 40-byte hedged seed, one-byte retry
 counter, nonce and continuation of that same attempt's XOF for sampling;
-challenge expansion uses a separate XOF. On invalid context/key or after 27
-rejected attempts, `sign` returns false and leaves the output untouched. The
+challenge expansion uses a separate XOF. On invalid context/key, on a key-only range
+guard, or after 27 rejected attempts, `sign` returns false and leaves the
+output untouched. **Deviation under review:** the signer fails closed on
+range guards where the pinned C would continue on wrapped or out-of-domain
+values (a leaf center beyond the 16-bit sample range rejects that attempt;
+a key-only guard ends the call). No guard trips on any differential input,
+so all vectors are unchanged; see [NUMERICS.md](NUMERICS.md) section 3.5. The
 outer cap is **not** a time bound for the inner Gaussian sampler. Keygen is
 also a rejection loop with no deterministic worst-case iteration bound.
 
@@ -73,6 +84,8 @@ From this directory, using only existing tools/cache:
 
 ```sh
 timeout 55 cargo test --frozen --release
+timeout 55 cargo test --frozen --release --features audit   # Q32.64 range audit
+proofs/run.sh                                               # checked bounds
 env RUSTFLAGS='-C overflow-checks=yes' timeout 55 cargo test --frozen --release
 scripts/oracle.sh ../c target/corrected
 scripts/matrix.sh target/corrected
@@ -127,7 +140,20 @@ publication or product integration.
 
 ## Qualification boundary
 
-**Numerical.** The Q8 certificate encloses root components using nearest Q24
+**Numerical.** [NUMERICS.md](NUMERICS.md) states what is now checked and
+under which assumptions: (a) the exact law of the integer SamplerZ is within
+statistical distance 2^-110.7 of a law whose order-255 Rényi divergence from
+the ideal discrete Gaussian is at most 1 + 2^-81.6, for every center and
+every inverse sigma the leaf guard admits; (b) under the run-time guards no
+Q32.64 operation of the signing path overflows, for every key, message and
+history; (c) *per key*, for each of 560 public test keys and every history,
+center errors have l2 norm <= 2^-31.9 (RMS <= 2^-36.9) and relative sigma
+errors are <= 2^-55.3. These are hand derivations evaluated in exact
+arithmetic on models tied to the code by differential tests; (c) is not
+uniform over accepted keys, and none of it is a security level or a query
+budget. The older statements below remain true.
+
+The Q8 certificate encloses root components using nearest Q24
 twiddles and outward integer rounding. It is a *sufficient*, conservative
 filter for the selected 255/4/3500/24 requirements, not the paper's exact
 candidate law. In particular it uses a bound on the root multiplier and an
@@ -165,12 +191,17 @@ relevant. No timing, EM/power, fault or physical-hardware qualification.
 
 **Memory and failure.** No dynamic allocation, OS entropy or host imports
 are required. The wasm32 matrix module ran with no imports and a 1 MiB
-configured stack. In this release build, `wasm-objdump -d` shows **function
-frames alone** of 24,800 bytes (keygen), 28,896 bytes (sign), 3,216 bytes
-(verify); nested frames, callers and toolchain options matter. These are
+configured stack. In this release build, `scripts/frames.sh` shows **function
+frames alone** of 24,800 bytes (keygen), 33,232 bytes (sign), 3,216 bytes
+(verify); with `*_with` the scratch is the caller's and those frames are
+small. Nested frames, callers and toolchain options matter. These are
 not stack high-water bounds. Stack exhaustion may abort/trap, not return
-false. There is **no guaranteed erasure**: dropping stack arrays, stream
-states or local copies need not wipe RAM or registers. The caller owns and
+false. All secret-dependent arrays of signing and key generation live in
+one scratch structure that is overwritten before every return and on drop,
+and SHAKE states are overwritten on drop; in this wasm build the stores are
+present (`evidence/wasm-frames.txt`). This is best effort in safe Rust:
+there is **no guaranteed erasure**, and compiler copies in registers, spill
+slots or leaf-function frames (e.g. `acceptable`, Keccak) are not all reached. The caller owns and
 must protect its seeds, key and draw; wiping caller storage alone does not
 wipe those temporaries. No allocator in the library is not an erasure or
 small-device suitability claim. Native ARM hardware, board stack, integrated
