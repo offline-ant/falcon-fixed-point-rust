@@ -43,7 +43,7 @@ impl Rx {
     }
 
     // Sign-extended integer in units of 2^-64, always fits in i128.
-    const fn scaled(self) -> i128 {
+    pub(crate) const fn scaled(self) -> i128 {
         ((self.floor() as i128) << 64) | self.frac() as i128
     }
 
@@ -78,10 +78,23 @@ impl Rx {
 
     #[inline]
     pub(crate) fn shl(self, e: u32) -> Self {
-        let shifted = self.scaled() << e;
+        // e <= 64. Split e = a+b so that even the boundary cases need
+        // neither a shift by 64 nor a 128-bit variable-shift helper.
+        let a = e >> 1;
+        let b = e - a;
+        let frac = self.frac();
+        let lo = (frac << a) << b;
+        // The carry into the integral word is frac >> (64-e), zero at e=0.
+        let carry = (frac >> (32 - a)) >> (32 - b);
+        let hi = ((u64::from(self.0[2]) << a) << b) | carry;
+        let out = Self::words(lo as u32, (lo >> 32) as u32, hi as u32);
         #[cfg(feature = "audit")]
-        assert_eq!(shifted >> e, self.scaled(), "audit shift lost high bits");
-        Self::fit(shifted)
+        {
+            let shifted = self.scaled() << e;
+            assert_eq!(shifted >> e, self.scaled(), "audit shift lost high bits");
+            assert_eq!(out.scaled(), Self::fit(shifted).scaled());
+        }
+        out
     }
 
     #[inline]
@@ -209,6 +222,19 @@ mod tests {
         assert_eq!(ufmul(u64::MAX, u64::MAX), u64::MAX - 1);
         assert_eq!(ufmul(1, 1 << 63), 1);
         assert_eq!(ufmul(1, (1 << 63) - 1), 0);
+    }
+
+    #[test]
+    #[cfg(not(feature = "audit"))]
+    fn left_shift_all_bits_and_counts() {
+        for bit in 0..96 {
+            for x in [1i128 << bit, !(1i128 << bit)] {
+                let v = Rx::from_scaled(x);
+                for e in 0..=64 {
+                    assert_eq!(v.shl(e), Rx::from_scaled(v.scaled() << e));
+                }
+            }
+        }
     }
 
     #[test]

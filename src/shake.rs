@@ -39,7 +39,9 @@ impl KeccakState {
     }
 
     fn process(&mut self) {
-        let mut A: [u64; 25] = self.0;
+        // Permute the state in place: do not create a second addressable
+        // 200-byte secret in this frame. Backend spills are still possible.
+        let A = &mut self.0;
 
         // Invert some words (alternate internal representation, which
         // saves some operations).
@@ -457,10 +459,6 @@ impl KeccakState {
         A[12] = !A[12];
         A[17] = !A[17];
         A[20] = !A[20];
-
-        self.0 = A;
-        // The working copy held the whole (possibly secret) state.
-        crate::wipe::scrub(&mut A);
     }
 }
 
@@ -487,9 +485,12 @@ impl Shake256 {
 
     /// Return to the freshly created state, in place.
     pub fn restart(&mut self) {
-        crate::wipe::scrub(&mut self.state.0);
+        self.state.0.fill(0);
         self.ptr = 0;
         self.flipped = false;
+        // The cursor itself reflects private stream consumption. Observe the
+        // reset object, not just its lanes, including on the Drop path.
+        core::hint::black_box(&*self);
     }
 
     /// Inject some bytes into the engine.
@@ -570,6 +571,19 @@ pub(crate) fn hash(parts: &[&[u8]], out: &mut [u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn restart_clears_lanes_and_cursor() {
+        let mut x = Shake256::new();
+        x.inject(b"public test");
+        x.flip();
+        x.extract(&mut [0; Shake256::RATE + 3]);
+        assert_eq!(x.ptr, 3);
+        x.restart();
+        assert_eq!(x.state.0, [0; 25]);
+        assert_eq!(x.ptr, 0);
+        assert!(!x.flipped);
+    }
+
     #[test]
     fn empty_shake256() {
         let mut d = [0; 32];

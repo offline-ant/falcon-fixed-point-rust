@@ -222,7 +222,7 @@ impl SignScratch {
         self.pk[0] = 9;
         wire::modq_encode(&self.w, &mut self.pk[1..]);
         hash(&[&self.pk], &mut self.hpk);
-        if sk[1281..] != self.hpk {
+        if !equal_bytes(&self.hpk, sk[1281..].try_into().unwrap()) {
             return false;
         }
 
@@ -279,12 +279,24 @@ impl Drop for SignScratch {
     }
 }
 
+/// Reduce differences at every public index; do not delegate to slice PartialEq
+/// (which may stop at the first difference). Request the entire difference
+/// byte before reducing to a boolean. Inspect optimized code on each target.
+fn equal_bytes<const N: usize>(a: &[u8; N], b: &[u8; N]) -> bool {
+    let mut differences = 0;
+    for i in 0..N {
+        differences |= a[i] ^ b[i];
+    }
+    core::hint::black_box(differences) == 0
+}
+
 /// Raw message representative. Caller has already checked ctx.len() <= 255.
 fn mu(hpk: &[u8], ctx: &[u8], msg: &[u8], out: &mut [u8; 64]) {
     hash(&[hpk, &[0, ctx.len() as u8], ctx, msg], out);
 }
 
-/// H(nonce||mu) mapped to the ring, converted to internal NTT. Public.
+/// H(nonce||mu) mapped to the ring, converted to internal NTT.
+/// Only an accepted nonce becomes public; rejected attempts are private.
 fn challenge(nonce: &[u8], mu: &[u8; 64], c: &mut ModQ) {
     let mut x = Shake256::new();
     x.inject(nonce);
@@ -316,9 +328,17 @@ fn centered_product(a: &ModQ, b: &ModQ, w: &mut ModQ, out: &mut Signed) {
     }
 }
 
-/// Reduce to [-9216,9216]; caller bounds x well away from i32::MAX/MIN.
+/// Reduce to [-9216,9216] without a signed remainder on a private operand.
+/// Subtract the nearest multiple of Q2. Rounding the reciprocal perturbs
+/// x/Q2 by at most 2^31 / 2^47 = 2^-16, less than its minimum distance
+/// 1/(2*Q2) from a half-integer (Q2 is odd). Thus rounding the approximate
+/// quotient gives exactly the same integer. Even at |x|=2^31 the product
+/// plus the rounding constant fits i64 (~8.20e18).
 fn centered_q2(x: i32) -> i16 {
-    ((x + Q2 / 2).rem_euclid(Q2) - Q2 / 2) as i16
+    const RECIP: i64 = ((1 << 46) + Q2 as i64 / 2) / Q2 as i64;
+    let x = i64::from(x);
+    let nearest = (x * RECIP + (1 << 45)) >> 46;
+    (x - nearest * i64::from(Q2)) as i16
 }
 
 /// Combined squared L2 norm and individual L-infinity limits. Inputs are
@@ -370,17 +390,17 @@ pub fn verify(pk: &[u8; 897], ctx: &[u8], msg: &[u8], sig: &[u8; 666]) -> bool {
 /// same root (certified keys satisfy |B| <= 24 D). `d` is already known to
 /// be in the metric range, so `32*d` is below 2^23.
 fn top_guard(d: &[Rx], b: &[Rx]) -> bool {
-    let key = |x: Rx| (x.floor(), x.frac());
-    let mut ok = true;
+    let mut bad = 0i128;
     for i in 0..N / 2 {
         // 0 < lim < 2^23, so both limits are exact.
-        let lim = d[i].shl(5);
-        let (lo, hi) = (key(-lim), key(lim));
+        let lim = d[i].shl(5).scaled();
         for v in [b[i], b[i + N / 2]] {
-            ok &= lo <= key(v) && key(v) <= hi;
+            // Differences of signed 96-bit words fit i128. A negative
+            // difference on either side sets the common sign bit.
+            bad |= (lim + v.scaled()) | (lim - v.scaled());
         }
     }
-    ok
+    bad >= 0
 }
 
 /// Generate a standard-mode signature (experimental, **not qualified**).
@@ -507,6 +527,56 @@ mod tests {
     use super::*;
 
     #[test]
+    fn digest_comparison() {
+        let a = core::array::from_fn::<_, 64, _>(|i| (i * 3) as u8);
+        assert!(equal_bytes(&a, &a));
+        for i in 0..a.len() {
+            let mut b = a;
+            b[i] ^= 1 << (i % 8);
+            assert!(!equal_bytes(&a, &b));
+        }
+    }
+
+    #[test]
+    fn centered_representative_boundaries() {
+        let q = i64::from(Q2);
+        let check = |x: i32| {
+            let want = (i64::from(x) + q / 2).rem_euclid(q) - q / 2;
+            assert_eq!(i64::from(centered_q2(x)), want);
+        };
+        check(i32::MIN);
+        check(i32::MAX);
+        // Straddle every nearest-quotient transition in the entire i32 range.
+        for k in (i64::from(i32::MIN) / q - 1)..=(i64::from(i32::MAX) / q + 1) {
+            for x in [k * q, k * q + q / 2, k * q + q / 2 + 1] {
+                if let Ok(x) = i32::try_from(x) {
+                    check(x);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn top_guard_inclusive_fractional_limits() {
+        let d = [Rx::words(1, 0, 512); N / 2];
+        let lim = d[0].shl(5);
+        let ulp = Rx::words(1, 0, 0);
+        for (v, ok) in [
+            (-lim - ulp, false),
+            (-lim, true),
+            (lim, true),
+            (lim + ulp, false),
+            (Rx::of(i32::MIN), false),
+        ] {
+            for j in [0, N / 2, N - 1] {
+                let mut b = [Rx::ZERO; N];
+                b[j] = v;
+                assert_eq!(top_guard(&d, &b), ok);
+            }
+        }
+    }
+
+    #[test]
     fn retry_known_draw() {
         // Public master 00 sk||pk from the pinned-C fixture. With ctx/msg
         // below and draw=34 LE32, attempt zero fails; attempt one succeeds.
@@ -608,6 +678,14 @@ mod tests {
                 && ws.gram_fft.iter().chain(&ws.tmp).all(|&v| v == Rx::ZERO)
         };
         assert!(clean(&ws));
+        // Refuse after decode has populated the basis, NTT and digest.
+        let mut bad = *sk;
+        bad[1281] ^= 0x80;
+        assert_eq!(
+            try_sign_with(&mut ws, &bad, b"", b"x", b"draw", &mut b),
+            Err(SignError::Key)
+        );
+        assert!(clean(&ws) && b == [1; 666]);
         // A refused call in between leaves neither output nor residue.
         assert_eq!(
             try_sign_with(&mut ws, sk, &[0; 256], b"x", b"draw", &mut b),

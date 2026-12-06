@@ -71,7 +71,9 @@ fn dual_bound(d: u64) -> u64 {
     let (mut t, mut r) = (0, 0);
     for i in (0..60).rev() {
         r = (r << 1) | ((NUM >> i) & 1);
-        let ge = u64::from(r >= d);
+        // Hide the integer bit, not the bool. Without this hint LLVM
+        // converted the masked subtraction into jumps (see TIMING.md).
+        let ge = core::hint::black_box(u64::from(r >= d));
         r = r.wrapping_sub(d & ge.wrapping_neg());
         t = (t << 1) | ge;
     }
