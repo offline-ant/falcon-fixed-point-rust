@@ -183,14 +183,13 @@ pub(crate) struct Stream<'a> {
 
 impl<'a> Stream<'a> {
     pub(crate) fn new(xof: &'a mut Shake256) -> Self {
-        let mut s = Self {
+        Self {
             xof,
             buf: [0; BUFFER],
-            pos: 0,
+            // Fill in place on first use, not in a populated return temporary.
+            pos: 2 * BLOCK,
             extra: 0,
-        };
-        s.xof.extract(&mut s.buf);
-        s
+        }
     }
 
     fn refill(&mut self) {
@@ -203,8 +202,13 @@ impl<'a> Stream<'a> {
         // the first mismatch. A whole block of extra commitments needs a
         // catch-up refill, never a shortage/retry. Both can be due at once.
         if self.pos >= BLOCK {
-            self.refill();
-            self.pos -= BLOCK;
+            if self.pos == 2 * BLOCK {
+                self.xof.extract(&mut self.buf);
+                self.pos = 0;
+            } else {
+                self.refill();
+                self.pos -= BLOCK;
+            }
         }
         if self.extra >= BLOCK {
             self.refill();
