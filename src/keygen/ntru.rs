@@ -7,17 +7,15 @@ use super::poly::*;
 use super::vect::*;
 use super::zint31::*;
 
-// ======================================================================== 
+// ========================================================================
 // Solving the NTRU equation
-// ======================================================================== 
+// ========================================================================
 
 // Check that (f,g) has an acceptable orthogonalized norm.
 // If this function returns false, then the (f,g) pair should be
 // rejected.
 // tmp min size: 2.5*n
-pub(crate) fn check_ortho_norm(
-    logn: u32, f: &[i8], g: &[i8], tmp: &mut [FXR]) -> bool
-{
+pub(crate) fn check_ortho_norm(logn: u32, f: &[i8], g: &[i8], tmp: &mut [FXR]) -> bool {
     let n = 1usize << logn;
     let (fx, tmp) = tmp.split_at_mut(n);
     let (gx, rt3) = tmp.split_at_mut(n);
@@ -54,21 +52,21 @@ const Q: u32 = 12289;
 //   (F', G') from deeper level use tlen words for each coefficient
 //   unreduced (F, G) at this level use llen words for each coefficient
 //   output (F, G) use slen words for each coefficient
-const MOD_SMALL_BL: [usize; 11] = [ 1, 1, 2, 3,  4,  8, 14, 27,  53, 104, 207 ];
-const MOD_LARGE_BL: [usize; 10] = [ 1, 2, 3, 6, 11, 21, 40, 78, 155, 308 ];
+const MOD_SMALL_BL: [usize; 11] = [1, 1, 2, 3, 4, 8, 14, 27, 53, 104, 207];
+const MOD_LARGE_BL: [usize; 10] = [1, 2, 3, 6, 11, 21, 40, 78, 155, 308];
 
 // Minimum depth for which intermediate (f,g) values are saved.
-const MIN_SAVE_FG: [u32; 11] = [ 0, 0, 1, 2, 2, 2, 2, 2, 3, 3, 4 ];
+const MIN_SAVE_FG: [u32; 11] = [0, 0, 1, 2, 2, 2, 2, 2, 3, 3, 4];
 
 // When log(n) >= MIN_LOGN_FGNTT, we use the NTT to subtract (k*f,k*g)
 // from (F,G) during the reduction.
 const MIN_LOGN_FGNTT: u32 = 4;
 
 // Number of top words to consider during reduction.
-const WORD_WIN: [usize; 10] = [ 1, 1, 2, 2, 2, 3, 3, 4, 5, 7 ];
+const WORD_WIN: [usize; 10] = [1, 1, 2, 2, 2, 3, 3, 4, 5, 7];
 
 // Number of bits gained per each round of reduction.
-const REDUCE_BITS: [u32; 11] = [ 10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 8 ];
+const REDUCE_BITS: [u32; 11] = [10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 8];
 
 // Given polynomials f and g (modulo X^n+1 with n = 2^logn), find
 // polynomials F and G such that:
@@ -79,10 +77,15 @@ const REDUCE_BITS: [u32; 11] = [ 10, 10, 10, 10, 10, 10, 10, 10, 10, 9, 8 ];
 // All four slices f, g, F and G must have length exactly 2^logn.
 // tmp_u32 min size: 5*n
 // tmp_fxr min size: 2*n
-pub(crate) fn solve_NTRU(logn: u32,
-    f: &[i8], g: &[i8], F: &mut [i8], G: &mut [i8],
-    tmp_u32: &mut [u32], tmp_fxr: &mut [FXR]) -> bool
-{
+pub(crate) fn solve_NTRU(
+    logn: u32,
+    f: &[i8],
+    g: &[i8],
+    F: &mut [i8],
+    G: &mut [i8],
+    tmp_u32: &mut [u32],
+    tmp_fxr: &mut [FXR],
+) -> bool {
     assert!(1 <= logn && logn <= 10);
     let n = 1usize << logn;
     assert!(f.len() == n && g.len() == n);
@@ -122,9 +125,7 @@ pub(crate) fn solve_NTRU(logn: u32,
 //   Res(f,X^n+1)*G - Res(g,X^n+1)*F = q
 // The two integers are written into tmp[], over MOD_SMALL_BL[logn]
 // words each.
-fn solve_NTRU_deepest(logn: u32,
-    f: &[i8], g: &[i8], tmp: &mut [u32]) -> bool
-{
+fn solve_NTRU_deepest(logn: u32, f: &[i8], g: &[i8], tmp: &mut [u32]) -> bool {
     let slen = MOD_SMALL_BL[logn as usize];
 
     // Get (f,g) at the deepest level. Obtained (f,g) are in RNS+NTT;
@@ -167,10 +168,14 @@ fn solve_NTRU_deepest(logn: u32,
 }
 
 // Solving the NTRU equation, intermediate level.
-fn solve_NTRU_intermediate(logn_top: u32,
-    f: &[i8], g: &[i8], depth: u32,
-    tmp_u32: &mut [u32], tmp_fxr: &mut [FXR]) -> bool
-{
+fn solve_NTRU_intermediate(
+    logn_top: u32,
+    f: &[i8],
+    g: &[i8],
+    depth: u32,
+    tmp_u32: &mut [u32],
+    tmp_fxr: &mut [FXR],
+) -> bool {
     let logn = logn_top - depth;
     let n = 1usize << logn;
     let hn = n >> 1;
@@ -191,8 +196,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
     let min_sav = MIN_SAVE_FG[logn_top as usize];
     if depth < min_sav {
         // (f,g) were not saved previously, recompute them.
-        make_fg_intermediate(logn_top, f, g, depth,
-            &mut tmp_u32[(tlen * hn)..]);
+        make_fg_intermediate(logn_top, f, g, depth, &mut tmp_u32[(tlen * hn)..]);
     } else {
         // (f,g) were saved previously, get them.
         let mut sav_off = tmp_u32.len();
@@ -212,15 +216,14 @@ fn solve_NTRU_intermediate(logn_top: u32,
     //   gt   g from this level (slen * n) (RNS+NTT)
     //   Fd   F from deeper level (tlen * hn) (plain)
     tmp_u32.copy_within(0..(tlen * hn), (llen + 2 * slen) * n);
-    tmp_u32.copy_within(
-        (tlen * hn)..(tlen * hn + 2 * slen * n), llen * n);
+    tmp_u32.copy_within((tlen * hn)..(tlen * hn + 2 * slen * n), llen * n);
 
     // Convert Fd to RNS, with output temporarily stored in Ft.
     // Fd has degree hn only; we store the values for each modulus p
     // in the _last_ hn slots of the n-word line for that modulus.
     {
         let (Ft, work) = tmp_u32[..].split_at_mut(llen * n);
-        let (_, work) = work.split_at_mut(2 * slen * n);  // ft and gt
+        let (_, work) = work.split_at_mut(2 * slen * n); // ft and gt
         let (Fd, _) = work.split_at_mut(tlen * hn);
         for i in 0..llen {
             let p = PRIMES[i].p;
@@ -229,8 +232,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
             let Rx = mp_Rx31(tlen as u32, p, p0i, R2);
             let kt = i * n + hn;
             for j in 0..hn {
-                Ft[kt + j] = zint_mod_small_signed(
-                    &Fd[j..], tlen, hn, p, p0i, R2, Rx);
+                Ft[kt + j] = zint_mod_small_signed(&Fd[j..], tlen, hn, p, p0i, R2, Rx);
             }
         }
     }
@@ -243,7 +245,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
     // representation.
     {
         let (Ft, work) = tmp_u32[..].split_at_mut(llen * n);
-        let (fgt, work) = work.split_at_mut(2 * slen * n);  // ft and gt
+        let (fgt, work) = work.split_at_mut(2 * slen * n); // ft and gt
         for i in 0..llen {
             let p = PRIMES[i].p;
             let p0i = PRIMES[i].p0i;
@@ -270,8 +272,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
                 } else {
                     let Rx = mp_Rx31(slen as u32, p, p0i, R2);
                     for j in 0..n {
-                        gx[j] = zint_mod_small_signed(
-                            &gt[j..], slen, n, p, p0i, R2, Rx);
+                        gx[j] = zint_mod_small_signed(&gt[j..], slen, n, p, p0i, R2, Rx);
                     }
                     mp_NTT(logn, gx, gm, p, p0i);
                 }
@@ -408,8 +409,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
 
         // scale_t is from logn, but not greater than scale_x
         let scale_t = 15 - logn;
-        let scale_t = scale_t
-            ^ ((scale_t ^ scale_x) & tbmask(scale_x.wrapping_sub(scale_t)));
+        let scale_t = scale_t ^ ((scale_t ^ scale_x) & tbmask(scale_x.wrapping_sub(scale_t)));
         let scdiff = scale_x - scale_t;
 
         // Extract the approximation of f (scaled).
@@ -451,8 +451,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
                 let Rx = mp_Rx31(slen as u32, p, p0i, R2);
                 mp_mkgm(logn, PRIMES[i].g, p, p0i, gm);
                 for j in 0..n {
-                    tn[(i << logn) + j] = zint_mod_small_signed(
-                        &ft[j..], slen, n, p, p0i, R2, Rx);
+                    tn[(i << logn) + j] = zint_mod_small_signed(&ft[j..], slen, n, p, p0i, R2, Rx);
                 }
                 mp_NTT(logn, &mut tn[(i << logn)..], gm, p, p0i);
             }
@@ -469,8 +468,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
             // scale_FG + scale_x.
             let (sch, coff) = divrem31(scale_FG);
             let clen = sch as usize;
-            poly_big_to_fixed(logn,
-                &Ft[(clen * n)..], FGlen - clen, scale_x + coff, rt1);
+            poly_big_to_fixed(logn, &Ft[(clen * n)..], FGlen - clen, scale_x + coff, rt1);
 
             // rt1 <- (F*adj(f)) / (f*adj(f))
             vect_FFT(logn, rt1);
@@ -488,8 +486,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
             let scale_k = scale_FG - scale_fg;
 
             if depth == 1 {
-                poly_sub_kf_scaled_depth1(logn_top,
-                    Ft, FGlen, k, scale_k, f, t2);
+                poly_sub_kf_scaled_depth1(logn_top, Ft, FGlen, k, scale_k, f, t2);
             } else if use_sub_ntt {
                 poly_sub_scaled_ntt(logn, Ft, FGlen, ft, slen, k, scale_k, t2);
             } else {
@@ -506,9 +503,7 @@ fn solve_NTRU_intermediate(logn_top: u32,
             } else {
                 scale_FG -= reduce_bits;
             }
-            while FGlen > slen
-                && 31 * ((FGlen - slen) as u32) > scale_FG - scale_fg + 30
-            {
+            while FGlen > slen && 31 * ((FGlen - slen) as u32) > scale_FG - scale_fg + 30 {
                 // We decrement FGlen; when we do so, we check that it
                 // does not damage any of the values, i.e. that the removed
                 // words are redundant with the remaining words. In practice,
@@ -530,9 +525,13 @@ fn solve_NTRU_intermediate(logn_top: u32,
 }
 
 // Solving the NTRU equation, top-level.
-fn solve_NTRU_depth0(logn: u32,
-    f: &[i8], g: &[i8], tmp_u32: &mut [u32], tmp_fxr: &mut [FXR]) -> bool
-{
+fn solve_NTRU_depth0(
+    logn: u32,
+    f: &[i8],
+    g: &[i8],
+    tmp_u32: &mut [u32],
+    tmp_fxr: &mut [FXR],
+) -> bool {
     let n = 1usize << logn;
     let hn = n >> 1;
 
@@ -620,15 +619,9 @@ fn solve_NTRU_depth0(logn: u32,
         let mg1 = mp_mmul(tg1, R2, p, p0i);
         let tG0 = mp_div(mp_add(Q, mp_mmul(mg0, tF0, p, p0i), p), tf0, p);
         let tG1 = mp_div(mp_add(Q, mp_mmul(mg1, tF1, p, p0i), p), tf1, p);
-        let kn0 = mp_add(
-            mp_mmul(mf1, tF0, p, p0i),
-            mp_mmul(mg1, tG0, p, p0i), p);
-        let kn1 = mp_add(
-            mp_mmul(mf0, tF1, p, p0i),
-            mp_mmul(mg0, tG1, p, p0i), p);
-        let kd = mp_add(
-            mp_mmul(mf0, tf1, p, p0i),
-            mp_mmul(mg0, tg1, p, p0i), p);
+        let kn0 = mp_add(mp_mmul(mf1, tF0, p, p0i), mp_mmul(mg1, tG0, p, p0i), p);
+        let kn1 = mp_add(mp_mmul(mf0, tF1, p, p0i), mp_mmul(mg0, tG1, p, p0i), p);
+        let kd = mp_add(mp_mmul(mf0, tf1, p, p0i), mp_mmul(mg0, tg1, p, p0i), p);
         t2[i] = kn0;
         t2[n - 1 - i] = kn1;
         t3[i] = kd;
@@ -738,7 +731,7 @@ fn make_fg_depth0(logn: u32, f: &[i8], g: &[i8], tmp: &mut [u32]) {
     let p0i = P0.p0i;
     let (ft, tmp) = tmp.split_at_mut(n);
     let (gt, tmp) = tmp.split_at_mut(n);
-    let (gm, _)   = tmp.split_at_mut(n);
+    let (gm, _) = tmp.split_at_mut(n);
     poly_mp_set_small(logn, f, p, ft);
     poly_mp_set_small(logn, g, p, gt);
     mp_mkgm(logn, P0.g, p, p0i, gm);
@@ -781,10 +774,16 @@ fn make_fg_step(logn_top: u32, depth: u32, work: &mut [u32]) {
             for j in 0..hn {
                 fd[kd + j] = mp_mmul(
                     mp_mmul(fs[ks + 2 * j], fs[ks + 2 * j + 1], p, p0i),
-                    R2, p, p0i);
+                    R2,
+                    p,
+                    p0i,
+                );
                 gd[kd + j] = mp_mmul(
                     mp_mmul(gs[ks + 2 * j], gs[ks + 2 * j + 1], p, p0i),
-                    R2, p, p0i);
+                    R2,
+                    p,
+                    p0i,
+                );
             }
             mp_mkigm(logn, PRIMES[i].ig, p, p0i, igm);
             mp_iNTT(logn, &mut fs[ks..], igm, p, p0i);
@@ -809,34 +808,26 @@ fn make_fg_step(logn_top: u32, depth: u32, work: &mut [u32]) {
             let kd = i * hn;
 
             for j in 0..n {
-                t2[j] = zint_mod_small_signed(
-                    &fs[j..], slen, n, p, p0i, R2, Rx);
+                t2[j] = zint_mod_small_signed(&fs[j..], slen, n, p, p0i, R2, Rx);
             }
             mp_NTT(logn, t2, gm, p, p0i);
             for j in 0..hn {
-                fd[kd + j] = mp_mmul(
-                    mp_mmul(t2[2 * j], t2[2 * j + 1], p, p0i),
-                    R2, p, p0i);
+                fd[kd + j] = mp_mmul(mp_mmul(t2[2 * j], t2[2 * j + 1], p, p0i), R2, p, p0i);
             }
 
             for j in 0..n {
-                t2[j] = zint_mod_small_signed(
-                    &gs[j..], slen, n, p, p0i, R2, Rx);
+                t2[j] = zint_mod_small_signed(&gs[j..], slen, n, p, p0i, R2, Rx);
             }
             mp_NTT(logn, t2, gm, p, p0i);
             for j in 0..hn {
-                gd[kd + j] = mp_mmul(
-                    mp_mmul(t2[2 * j], t2[2 * j + 1], p, p0i),
-                    R2, p, p0i);
+                gd[kd + j] = mp_mmul(mp_mmul(t2[2 * j], t2[2 * j + 1], p, p0i), R2, p, p0i);
             }
         }
     }
 }
 
 // Recompute (f,g) at a given depth.
-fn make_fg_intermediate(logn_top: u32,
-    f: &[i8], g: &[i8], depth: u32, work: &mut [u32])
-{
+fn make_fg_intermediate(logn_top: u32, f: &[i8], g: &[i8], depth: u32, work: &mut [u32]) {
     make_fg_depth0(logn_top, f, g, work);
     for d in 0..depth {
         make_fg_step(logn_top, d, work);
